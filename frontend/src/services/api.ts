@@ -51,3 +51,74 @@ export async function fetchMe(): Promise<User> {
 export async function fetchDashboardStats(): Promise<DashboardStats> {
   return request<DashboardStats>("/api/dashboard/stats");
 }
+
+import type {
+  ConnectivityTestResponse,
+  HostDetail,
+  HostListResponse,
+  InventoryGroup,
+  InventoryImportCommitResponse,
+  InventoryImportPreviewResponse,
+  InventorySummary,
+} from "../types";
+
+export async function fetchInventorySummary(): Promise<InventorySummary> {
+  return request<InventorySummary>("/api/inventory/summary");
+}
+
+export async function fetchInventoryGroups(): Promise<InventoryGroup[]> {
+  return request<InventoryGroup[]>("/api/inventory/groups");
+}
+
+export interface HostQueryParams {
+  search?: string;
+  group_id?: number | "";
+  os?: string;
+  status?: string;
+  connection_type?: string;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
+  page?: number;
+  page_size?: number;
+}
+
+export async function fetchInventoryHosts(params: HostQueryParams): Promise<HostListResponse> {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "") {
+      qs.set(k, String(v));
+    }
+  });
+  return request<HostListResponse>(`/api/inventory/hosts?${qs.toString()}`);
+}
+
+export async function fetchHostDetail(hostId: number): Promise<HostDetail> {
+  return request<HostDetail>(`/api/inventory/hosts/${hostId}`);
+}
+
+export async function testHostConnectivity(hostId: number): Promise<ConnectivityTestResponse> {
+  return request<ConnectivityTestResponse>(`/api/inventory/hosts/${hostId}/test-connectivity`, {
+    method: "POST",
+  });
+}
+
+export async function previewInventoryImport(payload: {
+  file_path?: string;
+  ini_content?: string;
+}): Promise<InventoryImportPreviewResponse> {
+  return request<InventoryImportPreviewResponse>("/api/inventory/import/preview", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function commitInventoryImport(payload: {
+  file_path?: string;
+  ini_content?: string;
+  overwrite_existing?: boolean;
+}): Promise<InventoryImportCommitResponse> {
+  return request<InventoryImportCommitResponse>("/api/inventory/import/commit", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

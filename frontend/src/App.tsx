@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AppLayout, type NavSection } from "./layouts/AppLayout";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
+import { InventoryPage } from "./inventory/InventoryPage";
 import { clearToken, fetchMe, getToken } from "./services/api";
 import type { User } from "./types";
 
@@ -59,7 +60,8 @@ export function App() {
       {activeSection === "dashboard" && (
         <DashboardPage onNavigate={setActiveSection} />
       )}
-      {activeSection !== "dashboard" && (
+      {activeSection === "inventory" && <InventoryPage />}
+      {activeSection !== "dashboard" && activeSection !== "inventory" && (
         <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center">
           <h3 className="text-lg font-semibold text-white capitalize mb-2">
             {activeSection} Module

@@ -61,9 +61,38 @@ class InventoryHost(Base):
         Integer, ForeignKey("inventory_groups.id", ondelete="SET NULL"), nullable=True, index=True
     )
     last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_checked: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    ansible_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    ansible_user: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    host_vars: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    source_inventory: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    facts_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     group: Mapped[Optional["InventoryGroup"]] = relationship("InventoryGroup", back_populates="hosts")
+    connectivity_checks: Mapped[List["ConnectivityCheck"]] = relationship(
+        "ConnectivityCheck", back_populates="host", cascade="all, delete-orphan"
+    )
+
+
+class ConnectivityCheck(Base):
+    __tablename__ = "connectivity_checks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    checked_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    connection_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    error_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    latency_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    host: Mapped["InventoryHost"] = relationship("InventoryHost", back_populates="connectivity_checks")
 
 
 class Playbook(Base):

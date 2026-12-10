@@ -103,3 +103,10 @@ sqlite3 nexusops/backend/data/nexusops.db ".backup 'nexusops_backup.db'"
 # Restore
 cp nexusops_backup.db nexusops/backend/data/nexusops.db
 ```
+
+---
+
+## Phase 2: Inventory Management
+
+- **INI Import (Non-Destructive):** Use **Inventory → Import Inventory** in the web UI (or `POST /api/inventory/import/preview` and `POST /api/inventory/import/commit`) to parse Linux/Windows groups and host variables from an Ansible INI file or pasted INI content. Original inventory files on disk are never modified, and sensitive variables (`ansible_password`, `ansible_ssh_pass`, private key paths) are stripped before persistence.
+- **Connectivity Testing:** Click **Test** on any host row or **Test SSH/WinRM Connectivity** on a host detail page (`POST /api/inventory/hosts/{id}/test-connectivity`). Runs `ansible-runner` (`ping` for SSH, `win_ping` for WinRM, plus `setup` fact gathering when online) and records status, error classification, and check history in SQLite.

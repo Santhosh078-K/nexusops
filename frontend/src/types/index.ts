@@ -35,3 +35,113 @@ export interface DashboardStats {
   total_playbooks: number;
   recent_jobs: JobSummary[];
 }
+
+export interface InventorySummary {
+  total_hosts: number;
+  linux_hosts: number;
+  windows_hosts: number;
+  online_hosts: number;
+  offline_hosts: number;
+  unknown_hosts: number;
+}
+
+export interface InventoryGroup {
+  id: number;
+  name: string;
+  description: string | null;
+  operating_system: string | null;
+  host_count: number;
+}
+
+export interface InventoryHost {
+  id: number;
+  hostname: string;
+  ip_address: string;
+  operating_system: string | null;
+  os_version: string | null;
+  connection_type: "ssh" | "winrm" | string;
+  status: "online" | "offline" | "unknown" | string;
+  inventory_group_id: number | null;
+  group_name: string | null;
+  ansible_port: number | null;
+  ansible_user: string | null;
+  host_vars: Record<string, unknown>;
+  source_inventory: string | null;
+  last_seen: string | null;
+  last_checked: string | null;
+  created_at: string;
+}
+
+export interface HostListResponse {
+  items: InventoryHost[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ConnectivityCheck {
+  id: number;
+  host_id: number;
+  connection_type: string;
+  status: string;
+  error_type: string | null;
+  message: string | null;
+  latency_ms: number | null;
+  checked_at: string;
+}
+
+export interface AutomationHistoryItem {
+  job_id: number;
+  playbook_name: string | null;
+  status: string;
+  changed: boolean;
+  failed: boolean;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface HostDetail extends InventoryHost {
+  facts: Record<string, unknown> | null;
+  connectivity_history: ConnectivityCheck[];
+  automation_history: AutomationHistoryItem[];
+}
+
+export interface ParsedGroupPreview {
+  name: string;
+  operating_system: string;
+  host_count: number;
+  group_vars: Record<string, unknown>;
+}
+
+export interface ParsedHostPreview {
+  hostname: string;
+  ip_address: string;
+  group_name: string;
+  operating_system: string;
+  connection_type: string;
+  ansible_port: number | null;
+  ansible_user: string | null;
+  host_vars: Record<string, unknown>;
+  action: "create" | "update" | "unchanged";
+}
+
+export interface InventoryImportPreviewResponse {
+  source: string;
+  groups: ParsedGroupPreview[];
+  hosts: ParsedHostPreview[];
+  warnings: string[];
+}
+
+export interface InventoryImportCommitResponse {
+  created_groups: number;
+  created_hosts: number;
+  updated_hosts: number;
+  skipped_hosts: number;
+  warnings: string[];
+}
+
+export interface ConnectivityTestResponse {
+  host: InventoryHost;
+  check: ConnectivityCheck;
+}
