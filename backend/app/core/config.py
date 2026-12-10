@@ -41,6 +41,18 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
+    def validate_production_secret(self) -> None:
+        if self.APP_ENV.lower() == "production":
+            if (
+                not self.SECRET_KEY
+                or len(self.SECRET_KEY) < 32
+                or self.SECRET_KEY.startswith("dev-")
+                or "change-this" in self.SECRET_KEY.lower()
+            ):
+                raise ValueError(
+                    "Production startup blocked: SECRET_KEY must be a strong random value (>= 32 characters)."
+                )
+
     @property
     def allowed_inventory_dirs_list(self) -> List[Path]:
         if self.ALLOWED_INVENTORY_DIRS.strip():

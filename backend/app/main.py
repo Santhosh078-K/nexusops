@@ -13,6 +13,7 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.validate_production_secret()
     db = SessionLocal()
     try:
         init_db(db)

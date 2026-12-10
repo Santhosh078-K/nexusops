@@ -17,7 +17,7 @@ import {
   fetchInventoryGroups,
   fetchInventoryHosts,
   fetchInventorySummary,
-  testHostConnectivity,
+  pollConnectivityJob,
 } from "../services/api";
 import type { InventoryGroup, InventoryHost, InventorySummary } from "../types";
 import { HostDetailView } from "./HostDetailView";
@@ -94,7 +94,7 @@ export function InventoryPage() {
   const handleQuickTest = async (hostId: number) => {
     setTestingHostId(hostId);
     try {
-      await testHostConnectivity(hostId);
+      await pollConnectivityJob(hostId);
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Connectivity test failed");

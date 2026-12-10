@@ -1,6 +1,6 @@
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -9,17 +9,40 @@ from app.models.models import ConnectivityCheck, ConnectivityJob, InventoryHost
 from app.services.connectivity import test_host_connectivity
 
 
+def recover_stale_jobs(db: Session, max_age_minutes: int = 5) -> int:
+    """Mark abandoned running jobs as failed after a worker crash or timeout."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
+    stale = (
+        db.query(ConnectivityJob)
+        .filter(ConnectivityJob.status == "running", ConnectivityJob.started_at < cutoff)
+        .all()
+    )
+    for job in stale:
+        job.status = "failed"
+        job.error_message = "Recovered stale/abandoned job after worker timeout."
+        job.completed_at = datetime.now(timezone.utc)
+    if stale:
+        db.commit()
+    return len(stale)
+
+
 def run_connectivity_job(job_id: int) -> None:
-    """Execute a queued connectivity job in a background thread with safe DB session handling."""
+    """Execute a queued connectivity job in a background thread with atomic claiming."""
     db: Session = SessionLocal()
     try:
+        now = datetime.now(timezone.utc)
+        claimed = (
+            db.query(ConnectivityJob)
+            .filter(ConnectivityJob.id == job_id, ConnectivityJob.status == "queued")
+            .update({"status": "running", "started_at": now}, synchronize_session=False)
+        )
+        db.commit()
+        if claimed == 0:
+            return
+
         job = db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).first()
         if not job:
             return
-
-        job.status = "running"
-        job.started_at = datetime.now(timezone.utc)
-        db.commit()
 
         host = db.query(InventoryHost).filter(InventoryHost.id == job.host_id).first()
         if not host:
@@ -75,6 +98,7 @@ def run_connectivity_job(job_id: int) -> None:
 
 def enqueue_connectivity_job(db: Session, host_id: int, user_id: int) -> ConnectivityJob:
     """Queue a connectivity job, preventing duplicate simultaneous runs for the same host."""
+    recover_stale_jobs(db)
     active = (
         db.query(ConnectivityJob)
         .filter(

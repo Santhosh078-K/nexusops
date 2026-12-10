@@ -102,6 +102,42 @@ export async function testHostConnectivity(hostId: number): Promise<Connectivity
   });
 }
 
+export interface ConnectivityJob {
+  id: number;
+  host_id: number;
+  status: "queued" | "running" | "successful" | "failed" | "cancelled" | string;
+  error_message: string | null;
+  check_id: number | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export async function testHostConnectivityAsync(hostId: number): Promise<ConnectivityJob> {
+  return request<ConnectivityJob>(`/api/inventory/hosts/${hostId}/test-connectivity-async`, {
+    method: "POST",
+  });
+}
+
+export async function fetchConnectivityJob(jobId: number): Promise<ConnectivityJob> {
+  return request<ConnectivityJob>(`/api/inventory/connectivity-jobs/${jobId}`);
+}
+
+export async function pollConnectivityJob(hostId: number): Promise<ConnectivityJob> {
+  const job = await testHostConnectivityAsync(hostId);
+  for (let i = 0; i < 30; i++) {
+    if (job.status === "successful" || job.status === "failed" || job.status === "cancelled") {
+      return job;
+    }
+    await new Promise((r) => setTimeout(r, 800));
+    const current = await fetchConnectivityJob(job.id);
+    if (current.status === "successful" || current.status === "failed" || current.status === "cancelled") {
+      return current;
+    }
+  }
+  return fetchConnectivityJob(job.id);
+}
+
 export async function previewInventoryImport(payload: {
   file_path?: string;
   ini_content?: string;

@@ -10,7 +10,7 @@ import {
   Server,
   XCircle,
 } from "lucide-react";
-import { fetchHostDetail, testHostConnectivity } from "../services/api";
+import { fetchHostDetail, pollConnectivityJob } from "../services/api";
 import type { HostDetail } from "../types";
 
 interface HostDetailViewProps {
@@ -47,10 +47,10 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
     setTesting(true);
     setTestBanner(null);
     try {
-      const res = await testHostConnectivity(hostId);
+      const job = await pollConnectivityJob(hostId);
       setTestBanner({
-        ok: res.check.status === "online",
-        msg: res.check.message || `Status: ${res.check.status}`,
+        ok: job.status === "successful",
+        msg: job.error_message || `Connectivity job ${job.status}`,
       });
       await loadDetail();
       onHostUpdated();

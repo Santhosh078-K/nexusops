@@ -358,11 +358,42 @@ def run_connectivity_test_async(
 def get_connectivity_job_status(
     job_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
+    current_user: User = Depends(require_viewer),
 ):
     job = db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).first()
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connectivity job not found")
+    if current_user.role != "administrator" and job.requested_by_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to view this job")
+    return ConnectivityJobOut(
+        id=job.id,
+        host_id=job.host_id,
+        status=job.status,
+        error_message=job.error_message,
+        check_id=job.check_id,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+    )
+
+
+@router.post("/connectivity-jobs/{job_id}/cancel", response_model=ConnectivityJobOut)
+def cancel_connectivity_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    job = db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connectivity job not found")
+    if current_user.role != "administrator" and job.requested_by_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to cancel this job")
+    if job.status in {"successful", "failed", "cancelled"}:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Job is already {job.status}")
+    job.status = "cancelled"
+    job.completed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(job)
     return ConnectivityJobOut(
         id=job.id,
         host_id=job.host_id,
@@ -451,7 +482,7 @@ def commit_inventory_import(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_operator),
 ):
-    if payload.deactivate_missing and current_user.role != "admin":
+    if payload.deactivate_missing and current_user.role != "administrator":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only administrators can deactivate missing hosts during import.",
