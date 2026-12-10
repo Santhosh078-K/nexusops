@@ -1,0 +1,173 @@
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="viewer")  # administrator, operator, viewer
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    jobs: Mapped[List["Job"]] = relationship("Job", back_populates="started_by_user")
+    audit_logs: Mapped[List["AuditLog"]] = relationship("AuditLog", back_populates="user")
+
+
+class InventoryGroup(Base):
+    __tablename__ = "inventory_groups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    operating_system: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+    hosts: Mapped[List["InventoryHost"]] = relationship(
+        "InventoryHost", back_populates="group", cascade="all, delete-orphan"
+    )
+
+
+class InventoryHost(Base):
+    __tablename__ = "inventory_hosts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    hostname: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    operating_system: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    os_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    connection_type: Mapped[str] = mapped_column(String(32), nullable=False, default="ssh")  # ssh or winrm
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")  # online, offline, unknown
+    inventory_group_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("inventory_groups.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    group: Mapped[Optional["InventoryGroup"]] = relationship("InventoryGroup", back_populates="hosts")
+
+
+class Playbook(Base):
+    __tablename__ = "playbooks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    file_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="linux")
+    os_compatibility: Mapped[str] = mapped_column(String(64), nullable=False, default="linux")
+    approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    jobs: Mapped[List["Job"]] = relationship("Job", back_populates="playbook")
+    schedules: Mapped[List["Schedule"]] = relationship("Schedule", back_populates="playbook", cascade="all, delete-orphan")
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    job_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    playbook_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("playbooks.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)  # queued, running, completed, failed, cancelled
+    target_hosts: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    check_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    started_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    execution_duration: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    playbook: Mapped[Optional["Playbook"]] = relationship("Playbook", back_populates="jobs")
+    started_by_user: Mapped[Optional["User"]] = relationship("User", back_populates="jobs")
+    results: Mapped[List["JobResult"]] = relationship(
+        "JobResult", back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class JobResult(Base):
+    __tablename__ = "job_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    job_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)  # ok, changed, failed, unreachable, skipped
+    output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    job: Mapped["Job"] = relationship("Job", back_populates="results")
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    action: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    target: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    user: Mapped[Optional["User"]] = relationship("User", back_populates="audit_logs")
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    playbook_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("playbooks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    schedule_expression: Mapped[str] = mapped_column(String(128), nullable=False)
+    target_group: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    playbook: Mapped["Playbook"] = relationship("Playbook", back_populates="schedules")
+
+
+class SoftwarePackage(Base):
+    __tablename__ = "software_packages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    operating_system: Mapped[str] = mapped_column(String(32), nullable=False)  # windows, linux
+    package_type: Mapped[str] = mapped_column(String(32), nullable=False)  # msi, exe, deb
+    repository_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    silent_args: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+
+class ApplicationSetting(Base):
+    __tablename__ = "application_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    setting_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    setting_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
