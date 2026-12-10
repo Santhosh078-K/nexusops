@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.config import get_settings
+
 SENSITIVE_VAR_KEYS = {
     "ansible_password",
     "ansible_ssh_pass",
@@ -65,13 +67,38 @@ class ParsedInventory:
 
 
 def load_ini_content(file_path: Optional[str], ini_content: Optional[str]) -> Tuple[str, str]:
+    settings = get_settings()
+    max_bytes = settings.MAX_INVENTORY_FILE_BYTES
+
+    # Prefer pasted/uploaded inventory content over server-side paths
     if ini_content and ini_content.strip():
+        if len(ini_content.encode("utf-8")) > max_bytes:
+            raise ValueError(f"Inventory content exceeds maximum allowed size ({max_bytes} bytes).")
         return "pasted_ini", ini_content
+
     if file_path and file_path.strip():
-        p = Path(file_path.strip()).expanduser()
-        if not p.exists() or not p.is_file():
-            raise FileNotFoundError(f"Inventory file not found: {p}")
-        return str(p), p.read_text(encoding="utf-8")
+        raw_path = file_path.strip()
+        if ".." in Path(raw_path).parts:
+            raise PermissionError("Access denied: invalid inventory path.")
+
+        candidate = Path(raw_path).expanduser()
+        try:
+            resolved = candidate.resolve(strict=True)
+        except OSError:
+            raise FileNotFoundError("Inventory file not found or inaccessible.")
+
+        if not resolved.is_file():
+            raise ValueError("Inventory path must point to a regular file.")
+
+        allowed_dirs = settings.allowed_inventory_dirs_list
+        if not any(resolved.is_relative_to(d) for d in allowed_dirs):
+            raise PermissionError("Access denied: inventory path is outside approved directories.")
+
+        if resolved.stat().st_size > max_bytes:
+            raise ValueError(f"Inventory file exceeds maximum allowed size ({max_bytes} bytes).")
+
+        return resolved.name, resolved.read_text(encoding="utf-8")
+
     raise ValueError("Either file_path or ini_content must be provided.")
 
 

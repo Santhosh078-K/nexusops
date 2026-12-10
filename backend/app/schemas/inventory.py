@@ -103,6 +103,7 @@ class InventoryImportPreviewResponse(BaseModel):
     source: str
     groups: List[ParsedGroupPreview]
     hosts: List[ParsedHostPreview]
+    removal_candidates: List[str] = []
     warnings: List[str] = []
 
 
@@ -110,6 +111,7 @@ class InventoryImportCommitRequest(BaseModel):
     file_path: Optional[str] = None
     ini_content: Optional[str] = None
     overwrite_existing: bool = False
+    deactivate_missing: bool = False
 
 
 class InventoryImportCommitResponse(BaseModel):
@@ -117,7 +119,19 @@ class InventoryImportCommitResponse(BaseModel):
     created_hosts: int
     updated_hosts: int
     skipped_hosts: int
+    deactivated_hosts: int = 0
     warnings: List[str] = []
+
+
+class ConnectivityJobOut(BaseModel):
+    id: int
+    host_id: int
+    status: str
+    error_message: Optional[str] = None
+    check_id: Optional[int] = None
+    created_at: datetime
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
 
 
 class ConnectivityTestResponse(BaseModel):

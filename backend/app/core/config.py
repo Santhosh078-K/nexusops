@@ -20,6 +20,10 @@ class Settings(BaseSettings):
         Path(__file__).resolve().parents[3] / "ansible" / "playbooks"
     )
     ANSIBLE_ARTIFACTS_DIR: str = "./data/artifacts"
+    ALLOWED_INVENTORY_DIRS: str = ""
+    MAX_INVENTORY_FILE_BYTES: int = 1048576  # 1 MB
+    ANSIBLE_HOST_KEY_CHECKING: bool = True
+    ANSIBLE_KNOWN_HOSTS_FILE: str = "./data/ssh_known_hosts"
 
     SOFTWARE_REPO_URL: str = "http://localhost:8080/repository"
     ZABBIX_URL: str = ""
@@ -36,6 +40,18 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def allowed_inventory_dirs_list(self) -> List[Path]:
+        if self.ALLOWED_INVENTORY_DIRS.strip():
+            raw = [d.strip() for d in self.ALLOWED_INVENTORY_DIRS.split(",") if d.strip()]
+        else:
+            raw = [
+                self.ANSIBLE_LINUX_DIR,
+                self.ANSIBLE_WINDOWS_DIR,
+                str(Path(__file__).resolve().parents[3] / "ansible" / "inventory"),
+            ]
+        return [Path(d).expanduser().resolve() for d in raw]
 
 
 @lru_cache

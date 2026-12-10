@@ -1,5 +1,6 @@
 import json
 import math
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -8,10 +9,20 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.deps import require_operator, require_viewer
-from app.models.models import ConnectivityCheck, InventoryGroup, InventoryHost, Job, JobResult, User
+from app.models.models import (
+    ConnectivityCheck,
+    ConnectivityJob,
+    InventoryChangeLog,
+    InventoryGroup,
+    InventoryHost,
+    Job,
+    JobResult,
+    User,
+)
 from app.schemas.inventory import (
     AutomationHistoryItem,
     ConnectivityCheckOut,
+    ConnectivityJobOut,
     ConnectivityTestResponse,
     GroupOut,
     HostDetailResponse,
@@ -27,6 +38,7 @@ from app.schemas.inventory import (
 )
 from app.services.connectivity import test_host_connectivity
 from app.services.inventory_importer import load_ini_content, parse_ansible_ini
+from app.workers.connectivity_worker import enqueue_connectivity_job
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -320,6 +332,49 @@ def run_connectivity_test(
     )
 
 
+@router.post("/hosts/{host_id}/test-connectivity-async", response_model=ConnectivityJobOut, status_code=status.HTTP_202_ACCEPTED)
+def run_connectivity_test_async(
+    host_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id, InventoryHost.is_active == True).first()
+    if not host:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Host not found")
+    job = enqueue_connectivity_job(db, host.id, current_user.id)
+    return ConnectivityJobOut(
+        id=job.id,
+        host_id=job.host_id,
+        status=job.status,
+        error_message=job.error_message,
+        check_id=job.check_id,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+    )
+
+
+@router.get("/connectivity-jobs/{job_id}", response_model=ConnectivityJobOut)
+def get_connectivity_job_status(
+    job_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    job = db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connectivity job not found")
+    return ConnectivityJobOut(
+        id=job.id,
+        host_id=job.host_id,
+        status=job.status,
+        error_message=job.error_message,
+        check_id=job.check_id,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
+    )
+
+
 @router.post("/import/preview", response_model=InventoryImportPreviewResponse)
 def preview_inventory_import(
     payload: InventoryImportPreviewRequest,
@@ -328,6 +383,8 @@ def preview_inventory_import(
 ):
     try:
         source, content = load_ini_content(payload.file_path, payload.ini_content)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -373,10 +430,17 @@ def preview_inventory_import(
             )
         )
 
+    removal_candidates = [
+        h.hostname
+        for h in existing_hosts.values()
+        if h.is_active and h.hostname not in parsed.hosts
+    ]
+
     return InventoryImportPreviewResponse(
         source=parsed.source,
         groups=groups_preview,
         hosts=hosts_preview,
+        removal_candidates=removal_candidates,
         warnings=parsed.warnings,
     )
 
@@ -385,10 +449,18 @@ def preview_inventory_import(
 def commit_inventory_import(
     payload: InventoryImportCommitRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_operator),
+    current_user: User = Depends(require_operator),
 ):
+    if payload.deactivate_missing and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only administrators can deactivate missing hosts during import.",
+        )
+
     try:
         source, content = load_ini_content(payload.file_path, payload.ini_content)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -397,6 +469,7 @@ def commit_inventory_import(
     created_hosts = 0
     updated_hosts = 0
     skipped_hosts = 0
+    deactivated_hosts = 0
 
     group_map = {g.name: g for g in db.query(InventoryGroup).all()}
     for g_name, g_data in parsed.groups.items():
@@ -431,6 +504,16 @@ def commit_inventory_import(
                 source_inventory=source,
             )
             db.add(new_host)
+            db.flush()
+            db.add(
+                InventoryChangeLog(
+                    host_id=new_host.id,
+                    hostname=new_host.hostname,
+                    action="create",
+                    changed_by_id=current_user.id,
+                    details=f"Imported from {source}",
+                )
+            )
             created_hosts += 1
         elif payload.overwrite_existing:
             existing.ip_address = h_data.ip_address
@@ -441,9 +524,37 @@ def commit_inventory_import(
             existing.ansible_user = h_data.ansible_user
             existing.host_vars = vars_json
             existing.source_inventory = source
+            existing.is_active = True
+            existing.deactivated_at = None
+            db.add(
+                InventoryChangeLog(
+                    host_id=existing.id,
+                    hostname=existing.hostname,
+                    action="update",
+                    changed_by_id=current_user.id,
+                    details=f"Updated from {source}",
+                )
+            )
             updated_hosts += 1
         else:
             skipped_hosts += 1
+
+    if payload.deactivate_missing:
+        now = datetime.now(timezone.utc)
+        for h_name, existing in existing_hosts.items():
+            if existing.is_active and h_name not in parsed.hosts:
+                existing.is_active = False
+                existing.deactivated_at = now
+                db.add(
+                    InventoryChangeLog(
+                        host_id=existing.id,
+                        hostname=existing.hostname,
+                        action="deactivate",
+                        changed_by_id=current_user.id,
+                        details=f"Deactivated during sync from {source}",
+                    )
+                )
+                deactivated_hosts += 1
 
     db.commit()
     return InventoryImportCommitResponse(
@@ -451,5 +562,6 @@ def commit_inventory_import(
         created_hosts=created_hosts,
         updated_hosts=updated_hosts,
         skipped_hosts=skipped_hosts,
+        deactivated_hosts=deactivated_hosts,
         warnings=parsed.warnings,
     )

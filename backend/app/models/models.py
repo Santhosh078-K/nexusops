@@ -67,6 +67,8 @@ class InventoryHost(Base):
     host_vars: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     source_inventory: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     facts_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    deactivated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     group: Mapped[Optional["InventoryGroup"]] = relationship("InventoryGroup", back_populates="hosts")
@@ -93,6 +95,42 @@ class ConnectivityCheck(Base):
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     host: Mapped["InventoryHost"] = relationship("InventoryHost", back_populates="connectivity_checks")
+
+
+class ConnectivityJob(Base):
+    __tablename__ = "connectivity_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    requested_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    check_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("connectivity_checks.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class InventoryChangeLog(Base):
+    __tablename__ = "inventory_change_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    host_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)  # create, update, deactivate, reactivate
+    changed_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class Playbook(Base):
