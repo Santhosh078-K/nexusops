@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     APP_NAME: str = "NEXUSOPS"
     APP_ENV: str = "development"
-    SECRET_KEY: str = "dev-secret-key-change-in-production-nexusops-2026"
+    SECRET_KEY: str = ""
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     ALGORITHM: str = "HS256"
 
@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     MAX_INVENTORY_FILE_BYTES: int = 1048576  # 1 MB
     ANSIBLE_HOST_KEY_CHECKING: bool = True
     ANSIBLE_KNOWN_HOSTS_FILE: str = "./data/ssh_known_hosts"
+    JOB_STALE_TIMEOUT_MINUTES: int = 10
 
     SOFTWARE_REPO_URL: str = "http://localhost:8080/repository"
     ZABBIX_URL: str = ""
@@ -42,16 +43,16 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     def validate_production_secret(self) -> None:
-        if self.APP_ENV.lower() == "production":
-            if (
-                not self.SECRET_KEY
-                or len(self.SECRET_KEY) < 32
-                or self.SECRET_KEY.startswith("dev-")
-                or "change-this" in self.SECRET_KEY.lower()
-            ):
-                raise ValueError(
-                    "Production startup blocked: SECRET_KEY must be a strong random value (>= 32 characters)."
-                )
+        if (
+            not self.SECRET_KEY
+            or len(self.SECRET_KEY) < 32
+            or self.SECRET_KEY.startswith("dev-")
+            or "change-this" in self.SECRET_KEY.lower()
+        ):
+            raise ValueError(
+                "Startup blocked: SECRET_KEY must be set to a strong random value (>= 32 characters). "
+                "Generate one with: openssl rand -hex 32"
+            )
 
     @property
     def allowed_inventory_dirs_list(self) -> List[Path]:

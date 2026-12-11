@@ -100,3 +100,13 @@ def test_async_playbook_single_job_and_cancel():
         job_id = ex.json()["job_id"]
         st = client.get(f"/api/playbooks/jobs/{job_id}", headers=headers)
         assert st.status_code == 200
+
+
+def test_one_time_setup_blocked_when_initialized():
+    token = _get_admin_token()
+    assert token
+    res = client.post(
+        "/api/auth/setup",
+        json={"username": "second_admin", "email": "second@nexusops.local", "password": "VeryStrongPassword!123"},
+    )
+    assert res.status_code == 403

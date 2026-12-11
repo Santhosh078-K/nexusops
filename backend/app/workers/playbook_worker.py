@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.models.models import InventoryHost, Job, Playbook, User
 from app.services.playbook_service import execute_playbook
@@ -19,8 +20,10 @@ def request_job_cancellation(job_id: int) -> None:
             ev.set()
 
 
-def recover_stale_playbook_jobs(db: Session, max_age_minutes: int = 10) -> int:
+def recover_stale_playbook_jobs(db: Session, max_age_minutes: int | None = None) -> int:
     """Mark abandoned running playbook jobs as failed after a worker restart/crash."""
+    if max_age_minutes is None:
+        max_age_minutes = get_settings().JOB_STALE_TIMEOUT_MINUTES
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
     stale = db.query(Job).filter(Job.status == "running", Job.started_at < cutoff).all()
     for job in stale:

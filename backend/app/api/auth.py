@@ -4,9 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
+from pydantic import BaseModel, Field
+
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.security import create_access_token, verify_password
+from app.core.security import create_access_token, get_password_hash, verify_password
 from app.models.models import AuditLog, LoginAttempt, User
 from app.schemas.schemas import TokenResponse, UserOut
 
@@ -84,3 +86,36 @@ def login(
 @router.get("/me", response_model=UserOut)
 def read_current_user(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.get("/setup-status")
+def setup_status(db: Session = Depends(get_db)):
+    return {"initialized": db.query(User).count() > 0}
+
+
+class SetupAdminRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=12, max_length=128)
+
+
+@router.post("/setup", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def first_run_setup(payload: SetupAdminRequest, db: Session = Depends(get_db)):
+    if db.query(User).count() > 0:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Setup already completed.",
+        )
+    admin = User(
+        username=payload.username.strip(),
+        email=payload.email.strip(),
+        password_hash=get_password_hash(payload.password),
+        role="administrator",
+        is_active=True,
+    )
+    db.add(admin)
+    db.flush()
+    db.add(AuditLog(user_id=admin.id, action="ADMIN_SETUP", target=admin.username, details="One-time administrator setup completed"))
+    db.commit()
+    db.refresh(admin)
+    return admin

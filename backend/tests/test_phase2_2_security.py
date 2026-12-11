@@ -40,11 +40,13 @@ def test_jwt_expiry_and_invalid_token():
 
 
 def test_login_rate_limiting():
+    import time
+    uname = f"brute_{int(time.time() * 1000)}"
     for _ in range(5):
-        res = client.post("/api/auth/login", data={"username": "brute_user", "password": "wrong"})
+        res = client.post("/api/auth/login", data={"username": uname, "password": "wrong"})
         assert res.status_code == 401
 
-    locked = client.post("/api/auth/login", data={"username": "brute_user", "password": "wrong"})
+    locked = client.post("/api/auth/login", data={"username": uname, "password": "wrong"})
     assert locked.status_code == 429
 
 

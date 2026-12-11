@@ -24,20 +24,21 @@ DEFAULT_GROUPS = [
 
 
 def init_db(db: Session) -> None:
-    # Seed initial administrator if no users exist (never hardcode a static password)
+    # Seed initial administrator only if NEXUSOPS_BOOTSTRAP_ADMIN_PASSWORD is explicitly provided.
+    # Otherwise, the administrator completes one-time setup via POST /api/auth/setup.
     if db.query(User).count() == 0:
         bootstrap_pw = os.environ.get("NEXUSOPS_BOOTSTRAP_ADMIN_PASSWORD")
-        if not bootstrap_pw:
-            bootstrap_pw = secrets.token_urlsafe(16)
-            logger.warning("Generated one-time bootstrap administrator password (set NEXUSOPS_BOOTSTRAP_ADMIN_PASSWORD to override).")
-        admin = User(
-            username="admin",
-            email="admin@nexusops.local",
-            password_hash=get_password_hash(bootstrap_pw),
-            role="administrator",
-            is_active=True,
-        )
-        db.add(admin)
+        if bootstrap_pw:
+            admin = User(
+                username="admin",
+                email="admin@nexusops.local",
+                password_hash=get_password_hash(bootstrap_pw),
+                role="administrator",
+                is_active=True,
+            )
+            db.add(admin)
+        else:
+            logger.info("No users found. Complete one-time administrator setup via POST /api/auth/setup.")
 
     # Seed default inventory groups
     existing_groups = {g.name for g in db.query(InventoryGroup).all()}
