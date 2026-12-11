@@ -95,7 +95,7 @@ export function PlaybookStudioPage() {
               : "bg-[#0a1120] text-slate-400 border border-slate-800"
           }`}
         >
-          Natural-Language Builder
+          Template-Assisted Builder
         </button>
         <button
           onClick={() => setTab("templates")}

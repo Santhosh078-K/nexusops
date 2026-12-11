@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -20,6 +21,10 @@ SECRET_PATTERNS = [
     re.compile(r"(password|passwd|secret|token|api_key)\s*[:=]\s*\S+", re.IGNORECASE),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),
 ]
+
+
+def compute_content_hash(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
 def redact_secrets(text: str) -> str:
@@ -98,7 +103,7 @@ def discover_playbooks(db: Session) -> List[Playbook]:
                     file_path=rel_str,
                     category=category,
                     os_compatibility=os_compat,
-                    approved=True,
+                    approved=False,
                     validation_status="not_validated",
                 )
                 db.add(pb)

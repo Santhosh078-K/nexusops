@@ -1,4 +1,10 @@
+import logging
+import os
+import secrets
+
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger("nexusops.bootstrap")
 
 from app.core.security import get_password_hash
 from app.models.models import InventoryGroup, User
@@ -18,12 +24,16 @@ DEFAULT_GROUPS = [
 
 
 def init_db(db: Session) -> None:
-    # Seed default administrator if no users exist
+    # Seed initial administrator if no users exist (never hardcode a static password)
     if db.query(User).count() == 0:
+        bootstrap_pw = os.environ.get("NEXUSOPS_BOOTSTRAP_ADMIN_PASSWORD")
+        if not bootstrap_pw:
+            bootstrap_pw = secrets.token_urlsafe(16)
+            logger.warning("Generated one-time bootstrap administrator password (set NEXUSOPS_BOOTSTRAP_ADMIN_PASSWORD to override).")
         admin = User(
             username="admin",
             email="admin@nexusops.local",
-            password_hash=get_password_hash("admin"),
+            password_hash=get_password_hash(bootstrap_pw),
             role="administrator",
             is_active=True,
         )

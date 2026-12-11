@@ -655,7 +655,10 @@ def update_host(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Hostname already exists.")
         host.hostname = payload.hostname.strip()
     if payload.ip_address is not None:
-        host.ip_address = payload.ip_address.strip()
+        new_ip = payload.ip_address.strip()
+        if db.query(InventoryHost).filter(InventoryHost.ip_address == new_ip, InventoryHost.id != host_id, InventoryHost.is_active == True).first():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="IP address already assigned to another active host.")
+        host.ip_address = new_ip
     if payload.operating_system is not None:
         host.operating_system = payload.operating_system
     if payload.os_version is not None:
@@ -768,11 +771,11 @@ def delete_group(
     grp = db.query(InventoryGroup).filter(InventoryGroup.id == group_id).first()
     if not grp:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found")
-    host_count = db.query(InventoryHost).filter(InventoryHost.inventory_group_id == grp.id, InventoryHost.is_active == True).count()
+    host_count = db.query(InventoryHost).filter(InventoryHost.inventory_group_id == grp.id).count()
     if host_count > 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot delete group '{grp.name}': {host_count} active host(s) still assigned.",
+            detail=f"Cannot delete group '{grp.name}': {host_count} host(s) (active or inactive) still assigned.",
         )
     db.add(AuditLog(user_id=current_user.id, action="GROUP_DELETE", target=grp.name, details="Deleted empty inventory group"))
     db.delete(grp)

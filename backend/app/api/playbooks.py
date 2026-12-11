@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.deps import require_admin, require_operator, require_viewer
-from app.models.models import AuditLog, InventoryGroup, InventoryHost, Playbook, PlaybookVersion, User
+from app.models.models import AuditLog, InventoryGroup, InventoryHost, Job, Playbook, PlaybookVersion, User
 from app.schemas.playbook import (
     PlaybookCreateRequest,
     PlaybookDetailOut,
@@ -28,6 +28,7 @@ from app.services.playbook_studio import (
     get_recommendations,
 )
 from app.services.playbook_service import (
+    compute_content_hash,
     discover_playbooks,
     execute_playbook,
     extract_playbook_summary,
@@ -210,7 +211,7 @@ def create_playbook(
         file_path=payload.relative_path,
         category=payload.category,
         os_compatibility=payload.os_compatibility,
-        approved=payload.approved,
+        approved=False,
         validation_status="not_validated",
         updated_at=datetime.now(timezone.utc),
         updated_by_id=current_user.id,
@@ -258,9 +259,29 @@ def update_playbook(
         valid_yaml, yaml_msg = validate_yaml_content(payload.content)
         if not valid_yaml:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=yaml_msg)
+        # Save version snapshot of previous content before overwriting
+        old_content = resolved.read_text(encoding="utf-8")
+        last_ver = (
+            db.query(PlaybookVersion)
+            .filter(PlaybookVersion.playbook_id == pb.id)
+            .order_by(PlaybookVersion.version_number.desc())
+            .first()
+        )
+        next_ver = (last_ver.version_number + 1) if last_ver else 1
+        db.add(
+            PlaybookVersion(
+                playbook_id=pb.id,
+                version_number=next_ver,
+                content=old_content,
+                created_by_id=current_user.id,
+                change_note="Snapshot before edit",
+            )
+        )
         resolved.write_text(payload.content, encoding="utf-8")
+        pb.approved = False
         pb.validation_status = "not_validated"
-        pb.validation_message = "Modified; re-validation required."
+        pb.validated_content_hash = None
+        pb.validation_message = "Modified; re-validation and approval required."
 
     if payload.description is not None:
         pb.description = payload.description
@@ -394,6 +415,7 @@ def syntax_check_playbook(
 
     ok, msg, stdout, stderr = run_ansible_syntax_check(resolved)
     pb.validation_status = "valid" if ok else "validation_failed"
+    pb.validated_content_hash = compute_content_hash(content) if ok else None
     pb.validation_message = msg
     pb.validated_at = now
     pb.validated_by_id = current_user.id
@@ -459,6 +481,18 @@ def execute_playbook_endpoint(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This playbook is not approved for execution.",
+        )
+    if pb.validation_status != "valid":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Playbook must pass Ansible syntax-check (validation_status=valid) before execution.",
+        )
+    resolved_pb = resolve_playbook_path(pb.file_path, must_exist=True)
+    current_hash = compute_content_hash(resolved_pb.read_text(encoding="utf-8"))
+    if pb.validated_content_hash != current_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Playbook content has changed since last validation. Re-validate before executing.",
         )
 
     target_hosts_map = {}
@@ -567,3 +601,116 @@ def restore_playbook_version(
         db=db,
         current_user=current_user,
     )
+
+
+@router.post("/{playbook_id}/approve", response_model=PlaybookOut)
+def approve_playbook(
+    playbook_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    pb = db.query(Playbook).filter(Playbook.id == playbook_id).first()
+    if not pb:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playbook not found")
+    pb.approved = True
+    pb.updated_at = datetime.now(timezone.utc)
+    pb.updated_by_id = current_user.id
+    db.add(AuditLog(user_id=current_user.id, action="PLAYBOOK_APPROVE", target=pb.name, details="Administrator approved playbook"))
+    db.commit()
+    db.refresh(pb)
+    return _to_out(pb)
+
+
+@router.post("/{playbook_id}/reject", response_model=PlaybookOut)
+def reject_playbook(
+    playbook_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    pb = db.query(Playbook).filter(Playbook.id == playbook_id).first()
+    if not pb:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playbook not found")
+    pb.approved = False
+    pb.updated_at = datetime.now(timezone.utc)
+    pb.updated_by_id = current_user.id
+    db.add(AuditLog(user_id=current_user.id, action="PLAYBOOK_REJECT", target=pb.name, details="Administrator rejected/revoked playbook approval"))
+    db.commit()
+    db.refresh(pb)
+    return _to_out(pb)
+
+
+@router.post("/{playbook_id}/execute-async", status_code=status.HTTP_202_ACCEPTED)
+def execute_playbook_async_endpoint(
+    playbook_id: int,
+    payload: PlaybookExecuteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    from app.workers.playbook_worker import enqueue_playbook_job
+
+    if not payload.confirm_execution:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Explicit confirmation required.")
+    pb = db.query(Playbook).filter(Playbook.id == playbook_id).first()
+    if not pb:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playbook not found")
+    if not pb.approved:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Playbook is not approved.")
+    if pb.validation_status != "valid":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Playbook must be validated before execution.")
+    resolved_pb = resolve_playbook_path(pb.file_path, must_exist=True)
+    if pb.validated_content_hash != compute_content_hash(resolved_pb.read_text(encoding="utf-8")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Playbook modified since validation.")
+
+    target_hosts_map = {}
+    if payload.host_ids:
+        for h in db.query(InventoryHost).filter(InventoryHost.id.in_(payload.host_ids), InventoryHost.is_active == True).all():
+            target_hosts_map[h.id] = h
+    if payload.group_ids:
+        for h in db.query(InventoryHost).filter(InventoryHost.inventory_group_id.in_(payload.group_ids), InventoryHost.is_active == True).all():
+            target_hosts_map[h.id] = h
+    target_hosts = list(target_hosts_map.values())
+    if not target_hosts:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid active targets selected.")
+
+    job = enqueue_playbook_job(db, pb, target_hosts, current_user, payload.check_mode, payload.forks, payload.extra_vars)
+    return {"job_id": job.id, "status": job.status, "target_hosts": [h.hostname for h in target_hosts]}
+
+
+@router.get("/jobs/{job_id}")
+def get_playbook_job_status(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_viewer),
+):
+    job = db.query(Job).filter(Job.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    if current_user.role != "administrator" and job.started_by != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to view this job")
+    return {
+        "job_id": job.id,
+        "status": job.status,
+        "target_hosts": job.target_hosts,
+        "check_mode": job.check_mode,
+        "started_at": job.started_at,
+        "completed_at": job.completed_at,
+    }
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_playbook_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    job = db.query(Job).filter(Job.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    if current_user.role != "administrator" and job.started_by != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to cancel this job")
+    if job.status in {"completed", "failed", "cancelled"}:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Job is already {job.status}")
+    job.status = "cancelled"
+    job.completed_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"job_id": job.id, "status": job.status}

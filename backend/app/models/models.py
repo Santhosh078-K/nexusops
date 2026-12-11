@@ -146,6 +146,7 @@ class Playbook(Base):
     is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tags: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     validation_status: Mapped[str] = mapped_column(String(32), nullable=False, default="not_validated")
+    validated_content_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     validation_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     validated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     validated_by_id: Mapped[Optional[int]] = mapped_column(
@@ -178,6 +179,14 @@ class PlaybookVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     playbook: Mapped["Playbook"] = relationship("Playbook", back_populates="versions")
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    rate_key: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class Job(Base):

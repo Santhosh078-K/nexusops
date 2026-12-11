@@ -87,6 +87,11 @@ def test_syntax_check_and_execution_mocked():
         assert sc.json()["valid"] is True
         assert sc.json()["validation_status"] == "valid"
 
+    # Admin approves playbook before execution
+    app_res = client.post(f"/api/playbooks/{pb_id}/approve", headers=headers)
+    assert app_res.status_code == 200
+    assert app_res.json()["approved"] is True
+
     # Ensure host exists for execution
     client.post(
         "/api/inventory/import/commit",
