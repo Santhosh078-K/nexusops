@@ -287,11 +287,12 @@ def execute_playbook(
             job.completed_at = datetime.now(timezone.utc)
 
         for h in hosts:
+            res_status = "cancelled" if job.status == "cancelled" else ("ok" if runner.rc == 0 else "failed")
             db.add(
                 JobResult(
                     job_id=job.id,
                     hostname=h.hostname,
-                    status="ok" if runner.rc == 0 else "failed",
+                    status=res_status,
                     output=stdout_text[:4000] if stdout_text else None,
                     error_message=stderr_text[:2000] if runner.rc != 0 and stderr_text else None,
                 )

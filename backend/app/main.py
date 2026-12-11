@@ -17,6 +17,11 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         init_db(db)
+        from app.workers.connectivity_worker import recover_stale_jobs
+        from app.workers.playbook_worker import recover_stale_playbook_jobs
+
+        recover_stale_jobs(db)
+        recover_stale_playbook_jobs(db)
     finally:
         db.close()
     yield

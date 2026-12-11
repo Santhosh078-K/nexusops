@@ -65,14 +65,11 @@ The web UI will be available at `http://localhost:5173`.
 
 ---
 
-## Default Credentials
+## Administrator Bootstrap
 
-On first startup, NEXUSOPS seeds an initial administrator account:
+On first startup (when no users exist), NEXUSOPS creates the initial `admin` account using `NEXUSOPS_BOOTSTRAP_ADMIN_PASSWORD` from the environment, or generates a one-time random bootstrap password if unset. No static default password is used.
 
-- **Username:** `admin`
-- **Password:** `admin`
-
-> **Important:** Change the default password and `SECRET_KEY` in `backend/.env` before deploying to a production LAN.
+> **Important:** Set a strong `SECRET_KEY` (>= 32 random chars) and `APP_ENV=production` in `backend/.env` before deploying to a production LAN.
 
 ---
 
