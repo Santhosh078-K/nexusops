@@ -138,6 +138,95 @@ export async function pollConnectivityJob(hostId: number): Promise<ConnectivityJ
   return fetchConnectivityJob(job.id);
 }
 
+import type {
+  PlaybookDetail,
+  PlaybookExecutionResult,
+  PlaybookItem,
+  PlaybookSummary,
+  PlaybookValidationResult,
+} from "../types";
+
+export async function fetchPlaybookSummary(): Promise<PlaybookSummary> {
+  return request<PlaybookSummary>("/api/playbooks/summary");
+}
+
+export async function fetchPlaybooks(params?: {
+  search?: string;
+  category?: string;
+  validation_status?: string;
+}): Promise<PlaybookItem[]> {
+  const qs = new URLSearchParams();
+  if (params?.search) qs.set("search", params.search);
+  if (params?.category) qs.set("category", params.category);
+  if (params?.validation_status) qs.set("validation_status", params.validation_status);
+  const query = qs.toString();
+  return request<PlaybookItem[]>(`/api/playbooks${query ? `?${query}` : ""}`);
+}
+
+export async function fetchPlaybookDetail(id: number): Promise<PlaybookDetail> {
+  return request<PlaybookDetail>(`/api/playbooks/${id}`);
+}
+
+export async function createPlaybook(payload: {
+  name: string;
+  relative_path: string;
+  description?: string;
+  category: string;
+  os_compatibility: string;
+  content: string;
+  approved?: boolean;
+}): Promise<PlaybookDetail> {
+  return request<PlaybookDetail>("/api/playbooks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updatePlaybook(
+  id: number,
+  payload: {
+    description?: string;
+    category?: string;
+    os_compatibility?: string;
+    content?: string;
+    approved?: boolean;
+  }
+): Promise<PlaybookDetail> {
+  return request<PlaybookDetail>(`/api/playbooks/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deletePlaybook(id: number): Promise<void> {
+  await request<void>(`/api/playbooks/${id}?confirm=true`, { method: "DELETE" });
+}
+
+export async function validatePlaybookYaml(id: number): Promise<PlaybookValidationResult> {
+  return request<PlaybookValidationResult>(`/api/playbooks/${id}/validate`, { method: "POST" });
+}
+
+export async function syntaxCheckPlaybook(id: number): Promise<PlaybookValidationResult> {
+  return request<PlaybookValidationResult>(`/api/playbooks/${id}/syntax-check`, { method: "POST" });
+}
+
+export async function executePlaybook(
+  id: number,
+  payload: {
+    host_ids: number[];
+    group_ids: number[];
+    check_mode: boolean;
+    forks: number;
+    extra_vars: Record<string, unknown>;
+    confirm_execution: boolean;
+  }
+): Promise<PlaybookExecutionResult> {
+  return request<PlaybookExecutionResult>(`/api/playbooks/${id}/execute`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function previewInventoryImport(payload: {
   file_path?: string;
   ini_content?: string;

@@ -143,10 +143,41 @@ class Playbook(Base):
     category: Mapped[str] = mapped_column(String(64), nullable=False, default="linux")
     os_compatibility: Mapped[str] = mapped_column(String(64), nullable=False, default="linux")
     approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    tags: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    validation_status: Mapped[str] = mapped_column(String(32), nullable=False, default="not_validated")
+    validation_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    validated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    validated_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     jobs: Mapped[List["Job"]] = relationship("Job", back_populates="playbook")
     schedules: Mapped[List["Schedule"]] = relationship("Schedule", back_populates="playbook", cascade="all, delete-orphan")
+    versions: Mapped[List["PlaybookVersion"]] = relationship("PlaybookVersion", back_populates="playbook", cascade="all, delete-orphan")
+
+
+class PlaybookVersion(Base):
+    __tablename__ = "playbook_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    playbook_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("playbooks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    change_note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    playbook: Mapped["Playbook"] = relationship("Playbook", back_populates="versions")
 
 
 class Job(Base):

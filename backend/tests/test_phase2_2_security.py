@@ -75,7 +75,7 @@ def test_connectivity_job_cancel_and_ownership():
     # Ensure host exists
     client.post(
         "/api/inventory/import/commit",
-        json={"ini_content": "[linux]\njob-host ansible_host=10.0.0.77\n"},
+        json={"ini_content": "[linux]\njob-host ansible_host=10.0.0.77\n", "overwrite_existing": True},
         headers=headers,
     )
     host_id = client.get("/api/inventory/hosts?search=job-host", headers=headers).json()["items"][0]["id"]

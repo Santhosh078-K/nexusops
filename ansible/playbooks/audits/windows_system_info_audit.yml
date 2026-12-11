@@ -1,0 +1,12 @@
+---
+- name: Windows System Information Audit (Read-Only)
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Display Windows OS facts
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ ansible_hostname | default(inventory_hostname) }}"
+          os_name: "{{ ansible_os_name | default('Windows') }}"
+          os_family: "{{ ansible_os_family | default('Windows') }}"
+          architecture: "{{ ansible_architecture | default('unknown') }}"

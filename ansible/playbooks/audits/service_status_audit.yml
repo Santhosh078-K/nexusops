@@ -1,0 +1,13 @@
+---
+- name: Service Status Audit (Read-Only)
+  hosts: all
+  gather_facts: false
+  vars:
+    target_service: ssh
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+
+    - name: Display target service state
+      ansible.builtin.debug:
+        msg: "Service {{ target_service }} state: {{ ansible_facts.services[target_service + '.service'].state | default('not found') }}"

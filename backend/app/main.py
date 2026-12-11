@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, dashboard, inventory, users
+from app.api import auth, dashboard, inventory, playbooks, users
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.init_db import init_db
@@ -51,6 +51,7 @@ app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(dashboard.router)
 app.include_router(inventory.router)
+app.include_router(playbooks.router)
 
 
 @app.get("/api/health")

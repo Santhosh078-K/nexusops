@@ -3,6 +3,9 @@ import { AppLayout, type NavSection } from "./layouts/AppLayout";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { InventoryPage } from "./inventory/InventoryPage";
+import { PlaybooksPage } from "./playbooks/PlaybooksPage";
+import { PlaybookStudioPage } from "./playbooks/PlaybookStudioPage";
+import { RecommendationsPage } from "./playbooks/RecommendationsPage";
 import { clearToken, fetchMe, getToken } from "./services/api";
 import type { User } from "./types";
 
@@ -61,7 +64,10 @@ export function App() {
         <DashboardPage onNavigate={setActiveSection} />
       )}
       {activeSection === "inventory" && <InventoryPage />}
-      {activeSection !== "dashboard" && activeSection !== "inventory" && (
+      {activeSection === "playbooks" && <PlaybooksPage user={user} />}
+      {activeSection === "studio" && <PlaybookStudioPage />}
+      {activeSection === "recommendations" && <RecommendationsPage />}
+      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && (
         <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center">
           <h3 className="text-lg font-semibold text-white capitalize mb-2">
             {activeSection} Module

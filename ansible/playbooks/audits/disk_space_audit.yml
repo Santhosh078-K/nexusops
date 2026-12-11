@@ -1,0 +1,13 @@
+---
+- name: Disk Space Audit (Read-Only)
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Check filesystem disk usage
+      ansible.builtin.command: df -h
+      changed_when: false
+      register: df_output
+
+    - name: Show disk usage
+      ansible.builtin.debug:
+        var: df_output.stdout_lines

@@ -151,7 +151,7 @@ def test_async_connectivity_job_and_safe_sync():
 
     # Import a host
     ini = "[linux]\nsec-test-host ansible_host=192.168.56.99 ansible_user=kali\n"
-    res = client.post("/api/inventory/import/commit", json={"ini_content": ini}, headers=headers)
+    res = client.post("/api/inventory/import/commit", json={"ini_content": ini, "overwrite_existing": True}, headers=headers)
     assert res.status_code == 200
 
     hosts_res = client.get("/api/inventory/hosts?search=sec-test-host", headers=headers)

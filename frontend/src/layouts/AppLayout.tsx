@@ -14,6 +14,7 @@ import {
   Server,
   Settings,
   ShieldAlert,
+  Sparkles,
   Terminal,
   Users,
 } from "lucide-react";
@@ -23,6 +24,8 @@ export type NavSection =
   | "dashboard"
   | "inventory"
   | "playbooks"
+  | "studio"
+  | "recommendations"
   | "deployments"
   | "jobs"
   | "monitoring"
@@ -44,6 +47,8 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: React.ElementType; admin
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "inventory", label: "Inventory", icon: Server },
   { id: "playbooks", label: "Playbooks", icon: FileCode2 },
+  { id: "studio", label: "Playbook Studio", icon: Sparkles },
+  { id: "recommendations", label: "Recommendations", icon: ShieldAlert },
   { id: "deployments", label: "Deployments", icon: Package },
   { id: "jobs", label: "Jobs", icon: Terminal },
   { id: "monitoring", label: "Monitoring", icon: Activity },

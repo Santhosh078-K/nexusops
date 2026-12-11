@@ -134,6 +134,48 @@ class ConnectivityJobOut(BaseModel):
     completed_at: Optional[datetime] = None
 
 
+class HostCreateRequest(BaseModel):
+    hostname: str
+    ip_address: str
+    operating_system: Optional[str] = "Linux"
+    os_version: Optional[str] = None
+    connection_type: str = "ssh"
+    inventory_group_id: Optional[int] = None
+    ansible_port: Optional[int] = None
+    ansible_user: Optional[str] = None
+    host_vars: Dict[str, Any] = {}
+
+
+class HostUpdateRequest(BaseModel):
+    hostname: Optional[str] = None
+    ip_address: Optional[str] = None
+    operating_system: Optional[str] = None
+    os_version: Optional[str] = None
+    connection_type: Optional[str] = None
+    inventory_group_id: Optional[int] = None
+    ansible_port: Optional[int] = None
+    ansible_user: Optional[str] = None
+    host_vars: Optional[Dict[str, Any]] = None
+    is_active: Optional[bool] = None
+
+
+class BulkDeleteHostsRequest(BaseModel):
+    host_ids: List[int]
+    confirm: bool = False
+
+
+class GroupCreateRequest(BaseModel):
+    name: str
+    description: Optional[str] = None
+    operating_system: Optional[str] = "Linux"
+
+
+class GroupUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    operating_system: Optional[str] = None
+
+
 class ConnectivityTestResponse(BaseModel):
     host: HostOut
     check: ConnectivityCheckOut

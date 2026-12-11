@@ -110,3 +110,14 @@ cp nexusops_backup.db nexusops/backend/data/nexusops.db
 
 - **INI Import (Non-Destructive):** Use **Inventory → Import Inventory** in the web UI (or `POST /api/inventory/import/preview` and `POST /api/inventory/import/commit`) to parse Linux/Windows groups and host variables from an Ansible INI file or pasted INI content. Original inventory files on disk are never modified, and sensitive variables (`ansible_password`, `ansible_ssh_pass`, private key paths) are stripped before persistence.
 - **Connectivity Testing:** Click **Test** on any host row or **Test SSH/WinRM Connectivity** on a host detail page (`POST /api/inventory/hosts/{id}/test-connectivity`). Runs `ansible-runner` (`ping` for SSH, `win_ping` for WinRM, plus `setup` fact gathering when online) and records status, error classification, and check history in SQLite.
+
+---
+
+## Phase 3: Playbook Management
+
+- **Playbook Library & Discovery:** Discovers `.yml`/`.yaml` playbooks recursively under `ANSIBLE_PLAYBOOK_ROOT` (`GET /api/playbooks`). All paths are resolved server-side; path traversal (`..`) and symlink escapes are blocked.
+- **YAML Editor & Two-Stage Validation:**
+  - **Stage A (`POST /api/playbooks/{id}/validate`):** Safe YAML parsing (`yaml.safe_load`) and Ansible play structure verification.
+  - **Stage B (`POST /api/playbooks/{id}/syntax-check`):** Runs `ansible-playbook --syntax-check` without `shell=True` and redacts secrets from output.
+- **Execution Wizard (`POST /api/playbooks/{id}/execute`):** Operators and Administrators can execute approved playbooks against validated SQLite inventory hosts/groups with `check_mode`, `forks` (1–50), structured `extra_vars`, and explicit confirmation.
+- **RBAC:** Administrators can create/edit/delete playbooks; Operators can view/validate/execute; Viewers are read-only.

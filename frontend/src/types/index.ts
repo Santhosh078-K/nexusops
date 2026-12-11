@@ -145,3 +145,54 @@ export interface ConnectivityTestResponse {
   host: InventoryHost;
   check: ConnectivityCheck;
 }
+
+export interface PlaybookItem {
+  id: number;
+  name: string;
+  description: string | null;
+  relative_path: string;
+  category: string;
+  os_compatibility: string;
+  approved: boolean;
+  validation_status: "not_validated" | "valid" | "invalid" | "validation_failed" | string;
+  validation_message: string | null;
+  validated_at: string | null;
+  updated_at: string | null;
+  created_at: string;
+}
+
+export interface PlaybookDetail extends PlaybookItem {
+  content: string;
+  tasks_summary: string[];
+  variables_overview: string[];
+}
+
+export interface PlaybookSummary {
+  total_playbooks: number;
+  valid_playbooks: number;
+  invalid_playbooks: number;
+  not_validated: number;
+}
+
+export interface PlaybookValidationResult {
+  playbook_id: number;
+  stage: string;
+  validation_status: string;
+  valid: boolean;
+  message: string;
+  stdout?: string | null;
+  stderr?: string | null;
+  validated_at: string;
+}
+
+export interface PlaybookExecutionResult {
+  job_id: number;
+  playbook_id: number;
+  status: string;
+  check_mode: boolean;
+  target_hosts: string[];
+  started_at: string | null;
+  completed_at: string | null;
+  stdout: string;
+  stderr: string;
+}

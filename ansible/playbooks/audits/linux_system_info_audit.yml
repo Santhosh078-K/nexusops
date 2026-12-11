@@ -1,0 +1,13 @@
+---
+- name: Linux System Information Audit (Read-Only)
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Display Linux OS and kernel facts
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ ansible_hostname | default(inventory_hostname) }}"
+          os: "{{ ansible_distribution | default('unknown') }} {{ ansible_distribution_version | default('') }}"
+          kernel: "{{ ansible_kernel | default('unknown') }}"
+          architecture: "{{ ansible_architecture | default('unknown') }}"
+          memory_mb: "{{ ansible_memtotal_mb | default('unknown') }}"

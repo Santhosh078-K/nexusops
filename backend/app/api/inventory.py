@@ -3,13 +3,14 @@ import math
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.deps import require_operator, require_viewer
+from app.core.deps import require_admin, require_operator, require_viewer
 from app.models.models import (
+    AuditLog,
     ConnectivityCheck,
     ConnectivityJob,
     InventoryChangeLog,
@@ -21,13 +22,18 @@ from app.models.models import (
 )
 from app.schemas.inventory import (
     AutomationHistoryItem,
+    BulkDeleteHostsRequest,
     ConnectivityCheckOut,
     ConnectivityJobOut,
     ConnectivityTestResponse,
+    GroupCreateRequest,
     GroupOut,
+    GroupUpdateRequest,
+    HostCreateRequest,
     HostDetailResponse,
     HostListResponse,
     HostOut,
+    HostUpdateRequest,
     InventoryImportCommitRequest,
     InventoryImportCommitResponse,
     InventoryImportPreviewRequest,
@@ -37,7 +43,8 @@ from app.schemas.inventory import (
     ParsedHostPreview,
 )
 from app.services.connectivity import test_host_connectivity
-from app.services.inventory_importer import load_ini_content, parse_ansible_ini
+from app.services.inventory_importer import load_ini_content, parse_ansible_ini, sanitize_vars
+from app.workers.connectivity_worker import enqueue_connectivity_job
 from app.workers.connectivity_worker import enqueue_connectivity_job
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
@@ -596,3 +603,218 @@ def commit_inventory_import(
         deactivated_hosts=deactivated_hosts,
         warnings=parsed.warnings,
     )
+
+
+@router.post("/hosts", response_model=HostOut, status_code=status.HTTP_201_CREATED)
+def create_host(
+    payload: HostCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    if db.query(InventoryHost).filter(InventoryHost.hostname == payload.hostname).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Hostname already exists.")
+    if db.query(InventoryHost).filter(InventoryHost.ip_address == payload.ip_address, InventoryHost.is_active == True).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="IP address already assigned to an active host.")
+
+    sanitized = sanitize_vars(payload.host_vars)
+    host = InventoryHost(
+        hostname=payload.hostname.strip(),
+        ip_address=payload.ip_address.strip(),
+        operating_system=payload.operating_system,
+        os_version=payload.os_version,
+        connection_type=payload.connection_type,
+        status="unknown",
+        inventory_group_id=payload.inventory_group_id,
+        ansible_port=payload.ansible_port,
+        ansible_user=payload.ansible_user,
+        host_vars=json.dumps(sanitized) if sanitized else None,
+        is_active=True,
+    )
+    db.add(host)
+    db.flush()
+    db.add(InventoryChangeLog(host_id=host.id, hostname=host.hostname, action="create", changed_by_id=current_user.id, details="Created via UI/API"))
+    db.add(AuditLog(user_id=current_user.id, action="HOST_CREATE", target=host.hostname, details=f"Added host {host.ip_address}"))
+    db.commit()
+    db.refresh(host)
+    return _host_to_out(host)
+
+
+@router.put("/hosts/{host_id}", response_model=HostOut)
+def update_host(
+    host_id: int,
+    payload: HostUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    if not host:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Host not found")
+
+    if payload.hostname is not None and payload.hostname != host.hostname:
+        if db.query(InventoryHost).filter(InventoryHost.hostname == payload.hostname, InventoryHost.id != host_id).first():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Hostname already exists.")
+        host.hostname = payload.hostname.strip()
+    if payload.ip_address is not None:
+        host.ip_address = payload.ip_address.strip()
+    if payload.operating_system is not None:
+        host.operating_system = payload.operating_system
+    if payload.os_version is not None:
+        host.os_version = payload.os_version
+    if payload.connection_type is not None:
+        host.connection_type = payload.connection_type
+    if payload.inventory_group_id is not None:
+        host.inventory_group_id = payload.inventory_group_id
+    if payload.ansible_port is not None:
+        host.ansible_port = payload.ansible_port
+    if payload.ansible_user is not None:
+        host.ansible_user = payload.ansible_user
+    if payload.host_vars is not None:
+        sanitized = sanitize_vars(payload.host_vars)
+        host.host_vars = json.dumps(sanitized) if sanitized else None
+    if payload.is_active is not None:
+        host.is_active = payload.is_active
+        host.deactivated_at = None if payload.is_active else datetime.now(timezone.utc)
+
+    db.add(InventoryChangeLog(host_id=host.id, hostname=host.hostname, action="update", changed_by_id=current_user.id, details="Updated via UI/API"))
+    db.add(AuditLog(user_id=current_user.id, action="HOST_UPDATE", target=host.hostname, details="Updated host configuration"))
+    db.commit()
+    db.refresh(host)
+    return _host_to_out(host)
+
+
+@router.delete("/hosts/{host_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_host(
+    host_id: int,
+    confirm: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    if not confirm:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Explicit confirmation (confirm=true) required.")
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    if not host:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Host not found")
+    hostname = host.hostname
+    db.add(AuditLog(user_id=current_user.id, action="HOST_DELETE", target=hostname, details="Removed host from NexusOps inventory"))
+    db.delete(host)
+    db.commit()
+
+
+@router.post("/hosts/bulk-delete")
+def bulk_delete_hosts(
+    payload: BulkDeleteHostsRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    if not payload.confirm:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Explicit confirmation (confirm=true) required.")
+    hosts = db.query(InventoryHost).filter(InventoryHost.id.in_(payload.host_ids)).all()
+    deleted_names = [h.hostname for h in hosts]
+    for h in hosts:
+        db.delete(h)
+    db.add(AuditLog(user_id=current_user.id, action="HOST_BULK_DELETE", target=",".join(deleted_names[:10]), details=f"Bulk deleted {len(hosts)} hosts"))
+    db.commit()
+    return {"deleted_count": len(hosts), "deleted_hosts": deleted_names}
+
+
+@router.post("/groups", response_model=GroupOut, status_code=status.HTTP_201_CREATED)
+def create_group(
+    payload: GroupCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    if db.query(InventoryGroup).filter(InventoryGroup.name == payload.name.strip()).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Group name already exists.")
+    grp = InventoryGroup(name=payload.name.strip(), description=payload.description, operating_system=payload.operating_system)
+    db.add(grp)
+    db.add(AuditLog(user_id=current_user.id, action="GROUP_CREATE", target=grp.name, details="Created inventory group"))
+    db.commit()
+    db.refresh(grp)
+    return GroupOut(id=grp.id, name=grp.name, description=grp.description, operating_system=grp.operating_system, host_count=0)
+
+
+@router.put("/groups/{group_id}", response_model=GroupOut)
+def update_group(
+    group_id: int,
+    payload: GroupUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_operator),
+):
+    grp = db.query(InventoryGroup).filter(InventoryGroup.id == group_id).first()
+    if not grp:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found")
+    if payload.name is not None:
+        grp.name = payload.name.strip()
+    if payload.description is not None:
+        grp.description = payload.description
+    if payload.operating_system is not None:
+        grp.operating_system = payload.operating_system
+    db.add(AuditLog(user_id=current_user.id, action="GROUP_UPDATE", target=grp.name, details="Updated inventory group"))
+    db.commit()
+    db.refresh(grp)
+    count = db.query(InventoryHost).filter(InventoryHost.inventory_group_id == grp.id).count()
+    return GroupOut(id=grp.id, name=grp.name, description=grp.description, operating_system=grp.operating_system, host_count=count)
+
+
+@router.delete("/groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_group(
+    group_id: int,
+    confirm: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    if not confirm:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Explicit confirmation (confirm=true) required.")
+    grp = db.query(InventoryGroup).filter(InventoryGroup.id == group_id).first()
+    if not grp:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found")
+    host_count = db.query(InventoryHost).filter(InventoryHost.inventory_group_id == grp.id, InventoryHost.is_active == True).count()
+    if host_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot delete group '{grp.name}': {host_count} active host(s) still assigned.",
+        )
+    db.add(AuditLog(user_id=current_user.id, action="GROUP_DELETE", target=grp.name, details="Deleted empty inventory group"))
+    db.delete(grp)
+    db.commit()
+
+
+@router.get("/export")
+def export_inventory(
+    format: str = Query(default="ini", pattern="^(ini|yaml)$"),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    import yaml as pyyaml
+
+    groups = db.query(InventoryGroup).order_by(InventoryGroup.name.asc()).all()
+    hosts = db.query(InventoryHost).filter(InventoryHost.is_active == True).order_by(InventoryHost.hostname.asc()).all()
+
+    if format == "yaml":
+        data: dict = {"all": {"children": {}}}
+        for g in groups:
+            g_hosts = {}
+            for h in hosts:
+                if h.inventory_group_id == g.id:
+                    g_hosts[h.hostname] = {"ansible_host": h.ip_address, "ansible_connection": h.connection_type}
+                    if h.ansible_user:
+                        g_hosts[h.hostname]["ansible_user"] = h.ansible_user
+                    if h.ansible_port:
+                        g_hosts[h.hostname]["ansible_port"] = h.ansible_port
+            data["all"]["children"][g.name] = {"hosts": g_hosts}
+        content = pyyaml.safe_dump(data, sort_keys=False)
+        return Response(content=content, media_type="application/x-yaml")
+
+    lines = []
+    for g in groups:
+        lines.append(f"[{g.name}]")
+        for h in hosts:
+            if h.inventory_group_id == g.id:
+                parts = [h.hostname, f"ansible_host={h.ip_address}", f"ansible_connection={h.connection_type}"]
+                if h.ansible_user:
+                    parts.append(f"ansible_user={h.ansible_user}")
+                if h.ansible_port:
+                    parts.append(f"ansible_port={h.ansible_port}")
+                lines.append(" ".join(parts))
+        lines.append("")
+    return Response(content="\n".join(lines), media_type="text/plain")
