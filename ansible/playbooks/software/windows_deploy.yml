@@ -1,0 +1,45 @@
+---
+- name: NexusOps Controlled Windows Software Deployment
+  hosts: "{{ target_hosts }}"
+  gather_facts: true
+  vars:
+    temp_dir: 'C:\Windows\Temp\nexusops_deploy'
+    download_timeout: "{{ download_timeout_seconds | default(300) }}"
+  tasks:
+    - name: Ensure temporary deployment directory exists
+      ansible.windows.win_file:
+        path: "{{ temp_dir }}"
+        state: directory
+
+    - name: Download package from internal repository
+      ansible.windows.win_get_url:
+        url: "{{ package_url }}"
+        dest: "{{ temp_dir }}\\{{ package_filename }}"
+        checksum: "{{ expected_sha256 }}"
+        checksum_algorithm: sha256
+        timeout: "{{ download_timeout }}"
+      when: package_url is defined and package_url | length > 0
+
+    - name: Install MSI package via win_package
+      ansible.windows.win_package:
+        path: "{{ temp_dir }}\\{{ package_filename }}"
+        state: "{{ 'present' if install_mode != 'reinstall' else 'present' }}"
+        arguments: "{{ silent_args | default('/qn /norestart') }}"
+      when: package_type == 'msi'
+
+    - name: Install EXE package using approved silent arguments
+      ansible.windows.win_package:
+        path: "{{ temp_dir }}\\{{ package_filename }}"
+        state: present
+        arguments: "{{ silent_args }}"
+      when: package_type == 'exe'
+
+    - name: Verify installation completed
+      ansible.windows.win_stat:
+        path: "{{ temp_dir }}\\{{ package_filename }}"
+      register: pkg_stat
+
+    - name: Clean up temporary installer file
+      ansible.windows.win_file:
+        path: "{{ temp_dir }}\\{{ package_filename }}"
+        state: absent

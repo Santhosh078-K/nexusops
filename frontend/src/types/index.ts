@@ -196,3 +196,69 @@ export interface PlaybookExecutionResult {
   stdout: string;
   stderr: string;
 }
+
+export interface SoftwarePackage {
+  id: number;
+  name: string;
+  display_name: string;
+  version: string;
+  operating_system: "windows" | "linux";
+  architecture: string;
+  package_type: "msi" | "exe" | "deb";
+  repository_path: string;
+  file_size: number;
+  sha256_checksum: string | null;
+  description: string | null;
+  silent_args: string | null;
+  args_approved: boolean;
+  is_active: boolean;
+  uploaded_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeploymentPreviewResponse {
+  package_id: number;
+  package_name: string;
+  package_version: string;
+  compatible_hosts: {
+    id: number;
+    hostname: string;
+    ip_address: string;
+    operating_system: string | null;
+    connection_type: string;
+    status: string;
+  }[];
+  excluded_hosts: {
+    id: number;
+    hostname: string;
+    reason: string;
+  }[];
+}
+
+export interface SoftwareDeploymentResult {
+  id: number;
+  deployment_id: number;
+  hostname: string;
+  status: string;
+  verification_status: string;
+  output: string | null;
+  error_message: string | null;
+  updated_at: string;
+}
+
+export interface SoftwareDeployment {
+  id: number;
+  package_id: number | null;
+  package_name: string;
+  package_version: string;
+  target_os: string;
+  install_mode: string;
+  target_hosts: string;
+  status: string;
+  started_by: number | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  results: SoftwareDeploymentResult[];
+}

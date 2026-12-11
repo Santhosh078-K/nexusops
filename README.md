@@ -118,3 +118,28 @@ cp nexusops_backup.db nexusops/backend/data/nexusops.db
   - **Stage B (`POST /api/playbooks/{id}/syntax-check`):** Runs `ansible-playbook --syntax-check` without `shell=True` and redacts secrets from output.
 - **Execution Wizard (`POST /api/playbooks/{id}/execute`):** Operators and Administrators can execute approved playbooks against validated SQLite inventory hosts/groups with `check_mode`, `forks` (1–50), structured `extra_vars`, and explicit confirmation.
 - **RBAC:** Administrators can create/edit/delete playbooks; Operators can view/validate/execute; Viewers are read-only.
+
+---
+
+## Phase 4: Software Deployment Management
+
+### 1. Software Repository Setup
+- Uploaded packages (`.msi`, `.exe`, `.deb`) are streamed in 1 MB chunks to `nexusops/backend/data/software_repo/<package_id>/` (outside any public frontend directory) with automatic SHA-256 checksum calculation.
+- Configure `SOFTWARE_REPO_URL` in `backend/.env` to point to your internal Nginx repository (e.g., `http://repo.company.lan/repository`).
+
+### 2. Windows Deployment Requirements
+- Managed Windows hosts must be configured for **WinRM** (`winrm` connection type in Inventory).
+- **MSI packages** use `ansible.windows.win_package` with `/qn /norestart` by default.
+- **EXE packages** require an Administrator to define and explicitly approve (`args_approved=true`) package-specific silent installation arguments before deployment.
+
+### 3. Linux Deployment Requirements
+- Managed Linux hosts must be configured for **SSH** (`ssh` connection type in Inventory) with `sudo`/`become` privileges.
+- **DEB packages** are installed using `ansible.builtin.apt` and verified via `dpkg-query`.
+
+### 4. Offline Package Distribution
+- Managed machines do not require internet access. Packages are downloaded from `SOFTWARE_REPO_URL` over the private LAN, verified against their stored **SHA-256** checksum before installation, and temporary installer files are cleaned up after execution.
+
+### 5. Security & Troubleshooting
+- Uploaded executables are never executed on the NexusOps control node.
+- Path traversal, symlink escapes, and unapproved EXE silent arguments are blocked at the API layer.
+- If a deployment fails on specific hosts, use **Retry Failed** in the **Deployment Job Centre** to re-run only the failed hosts.

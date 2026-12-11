@@ -264,11 +264,70 @@ class SoftwarePackage(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     version: Mapped[str] = mapped_column(String(64), nullable=False)
-    operating_system: Mapped[str] = mapped_column(String(32), nullable=False)  # windows, linux
+    operating_system: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # windows, linux
+    architecture: Mapped[str] = mapped_column(String(32), nullable=False, default="x86_64")  # x86_64, x86, arm64, any
     package_type: Mapped[str] = mapped_column(String(32), nullable=False)  # msi, exe, deb
-    repository_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    repository_path: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sha256_checksum: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     silent_args: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    args_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    uploaded_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    deployments: Mapped[List["SoftwareDeployment"]] = relationship(
+        "SoftwareDeployment", back_populates="package"
+    )
+
+
+class SoftwareDeployment(Base):
+    __tablename__ = "software_deployments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    package_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("software_packages.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    package_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    package_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_os: Mapped[str] = mapped_column(String(32), nullable=False)
+    install_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="install")  # install, upgrade, reinstall
+    target_hosts: Mapped[str] = mapped_column(Text, nullable=False)  # JSON list of hostnames
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)  # queued, running, success, failed, cancelled
+    started_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    package: Mapped[Optional["SoftwarePackage"]] = relationship("SoftwarePackage", back_populates="deployments")
+    results: Mapped[List["SoftwareDeploymentResult"]] = relationship(
+        "SoftwareDeploymentResult", back_populates="deployment", cascade="all, delete-orphan"
+    )
+
+
+class SoftwareDeploymentResult(Base):
+    __tablename__ = "software_deployment_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    deployment_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("software_deployments.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")  # queued, running, success, failed, cancelled
+    verification_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")  # pending, verified, failed
+    output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    deployment: Mapped["SoftwareDeployment"] = relationship("SoftwareDeployment", back_populates="results")
 
 
 class ApplicationSetting(Base):

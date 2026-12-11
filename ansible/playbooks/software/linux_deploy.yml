@@ -1,0 +1,40 @@
+---
+- name: NexusOps Controlled Linux Software Deployment
+  hosts: "{{ target_hosts }}"
+  become: true
+  gather_facts: true
+  vars:
+    temp_dir: "/tmp/nexusops_deploy"
+    download_timeout: "{{ download_timeout_seconds | default(300) }}"
+  tasks:
+    - name: Ensure temporary deployment directory exists
+      ansible.builtin.file:
+        path: "{{ temp_dir }}"
+        state: directory
+        mode: "0750"
+
+    - name: Download DEB package from internal repository with SHA-256 verification
+      ansible.builtin.get_url:
+        url: "{{ package_url }}"
+        dest: "{{ temp_dir }}/{{ package_filename }}"
+        checksum: "sha256:{{ expected_sha256 }}"
+        timeout: "{{ download_timeout }}"
+        mode: "0644"
+      when: package_url is defined and package_url | length > 0
+
+    - name: Install or upgrade DEB package
+      ansible.builtin.apt:
+        deb: "{{ temp_dir }}/{{ package_filename }}"
+        state: present
+      when: package_type == 'deb'
+
+    - name: Verify package installation via dpkg-query
+      ansible.builtin.command:
+        cmd: "dpkg-query -W -f='${Status} ${Version}\n' {{ package_name }}"
+      register: dpkg_verify
+      changed_when: false
+
+    - name: Clean up temporary DEB file
+      ansible.builtin.file:
+        path: "{{ temp_dir }}/{{ package_filename }}"
+        state: absent

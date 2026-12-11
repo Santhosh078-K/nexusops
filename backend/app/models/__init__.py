@@ -7,6 +7,8 @@ from app.models.models import (
     JobResult,
     Playbook,
     Schedule,
+    SoftwareDeployment,
+    SoftwareDeploymentResult,
     SoftwarePackage,
     User,
 )
@@ -21,5 +23,7 @@ __all__ = [
     "AuditLog",
     "Schedule",
     "SoftwarePackage",
+    "SoftwareDeployment",
+    "SoftwareDeploymentResult",
     "ApplicationSetting",
 ]

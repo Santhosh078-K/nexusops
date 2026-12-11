@@ -247,3 +247,103 @@ export async function commitInventoryImport(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+// Phase 4: Software Deployment API
+export async function fetchSoftwarePackages(params?: {
+  search?: string;
+  os?: string;
+  version?: string;
+}): Promise<import("../types").SoftwarePackage[]> {
+  const qs = new URLSearchParams();
+  if (params?.search) qs.set("search", params.search);
+  if (params?.os) qs.set("os", params.os);
+  if (params?.version) qs.set("version", params.version);
+  const query = qs.toString() ? `?${qs.toString()}` : "";
+  return request(`/api/software/packages${query}`);
+}
+
+export async function createSoftwarePackage(
+  payload: Record<string, unknown>
+): Promise<import("../types").SoftwarePackage> {
+  return request("/api/software/packages", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateSoftwarePackage(
+  id: number,
+  payload: Record<string, unknown>
+): Promise<import("../types").SoftwarePackage> {
+  return request(`/api/software/packages/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteSoftwarePackage(id: number): Promise<void> {
+  const token = getToken();
+  const res = await fetch(`/api/software/packages/${id}`, {
+    method: "DELETE",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || "Failed to delete package");
+  }
+}
+
+export async function uploadSoftwarePackageFile(
+  id: number,
+  file: File
+): Promise<import("../types").SoftwarePackage> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request(`/api/software/packages/${id}/upload`, {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export async function previewSoftwareDeployment(payload: {
+  package_id: number;
+  target_os: string;
+  group_ids: number[];
+  host_ids: number[];
+}): Promise<import("../types").DeploymentPreviewResponse> {
+  return request("/api/software/deployments/preview", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createSoftwareDeployment(payload: {
+  package_id: number;
+  target_os: string;
+  install_mode: string;
+  host_ids: number[];
+  confirmed: boolean;
+}): Promise<import("../types").SoftwareDeployment> {
+  return request("/api/software/deployments", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchSoftwareDeployments(): Promise<
+  import("../types").SoftwareDeployment[]
+> {
+  return request("/api/software/deployments");
+}
+
+export async function retrySoftwareDeployment(
+  id: number
+): Promise<import("../types").SoftwareDeployment> {
+  return request(`/api/software/deployments/${id}/retry`, { method: "POST" });
+}
+
+export async function cancelSoftwareDeployment(
+  id: number
+): Promise<import("../types").SoftwareDeployment> {
+  return request(`/api/software/deployments/${id}/cancel`, { method: "POST" });
+}
