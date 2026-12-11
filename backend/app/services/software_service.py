@@ -147,3 +147,68 @@ def check_host_compatibility(
         compatible.append(host)
 
     return compatible, excluded
+
+
+def extract_domain(url: str) -> str:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid source URL: must be http:// or https:// with a valid domain",
+        )
+    return parsed.netloc.lower()
+
+
+async def download_and_cache_package(
+    package: SoftwarePackage,
+    source_url: str,
+    verify_tls: bool = True,
+    expected_sha256: str | None = None,
+) -> Tuple[str, int, str]:
+    """Stream-download a package from an approved external/internal URL into the local cache."""
+    import httpx
+
+    safe_name = sanitize_filename(Path(source_url.split("?")[0]).name or f"{package.name}.{package.package_type}")
+    pkg_dir = validate_storage_path(SOFTWARE_STORAGE_ROOT / str(package.id))
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = validate_storage_path(pkg_dir / safe_name)
+
+    sha256 = hashlib.sha256()
+    total_bytes = 0
+
+    try:
+        async with httpx.AsyncClient(verify=verify_tls, follow_redirects=True, timeout=120.0) as client:
+            async with client.stream("GET", source_url) as resp:
+                resp.raise_for_status()
+                with open(dest_path, "wb") as out_file:
+                    async for chunk in resp.aiter_bytes(CHUNK_SIZE):
+                        total_bytes += len(chunk)
+                        if total_bytes > MAX_PACKAGE_BYTES:
+                            raise HTTPException(
+                                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                                detail="Downloaded package exceeds 2 GB limit",
+                            )
+                        sha256.update(chunk)
+                        out_file.write(chunk)
+    except HTTPException:
+        dest_path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        dest_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to download package from approved source: {redact_secrets(str(exc))}",
+        )
+
+    digest = sha256.hexdigest()
+    if expected_sha256 and digest.lower() != expected_sha256.lower():
+        dest_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="SHA-256 checksum mismatch on downloaded package",
+        )
+
+    rel_path = str(dest_path.relative_to(SOFTWARE_STORAGE_ROOT.resolve()))
+    return rel_path, total_bytes, digest

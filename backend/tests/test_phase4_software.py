@@ -223,3 +223,92 @@ def test_compatibility_and_mocked_deployment(client: TestClient):
         db.close()
 
     client.delete(f"/api/software/packages/{exe_id}", headers=headers)
+
+
+def test_online_sources_hybrid_cache_and_update_manager(client: TestClient):
+    headers = _get_admin_headers(client)
+
+    # Clean up any leftover test source/package
+    from app.models.models import SoftwarePackage, SoftwareSource
+    db = SessionLocal()
+    try:
+        db.query(SoftwarePackage).filter(SoftwarePackage.name == "hybrid-app").delete()
+        db.query(SoftwareSource).filter(SoftwareSource.name == "Vendor Official").delete()
+        db.commit()
+    finally:
+        db.close()
+
+    # 1. Create an unapproved source
+    src_res = client.post(
+        "/api/software/sources",
+        headers=headers,
+        json={
+            "name": "Vendor Official",
+            "base_url": "https://downloads.vendor.example.com/pkg",
+            "operating_system": "windows",
+            "approved": False,
+            "verify_tls": True,
+        },
+    )
+    assert src_res.status_code == 201
+    src_id = src_res.json()["id"]
+
+    # 2. Create hybrid package pointing to that domain
+    pkg_res = client.post(
+        "/api/software/packages",
+        headers=headers,
+        json={
+            "name": "hybrid-app",
+            "version": "2.0.0",
+            "operating_system": "windows",
+            "package_type": "msi",
+            "source_mode": "hybrid",
+            "source_origin": "internet",
+            "source_url": "https://downloads.vendor.example.com/pkg/app-2.0.0.msi",
+        },
+    )
+    assert pkg_res.status_code == 201
+    pkg_id = pkg_res.json()["id"]
+
+    # 3. Caching blocked while source is unapproved
+    blocked_cache = client.post(f"/api/software/packages/{pkg_id}/cache", headers=headers)
+    assert blocked_cache.status_code == 403
+
+    # 4. Approve source and cache with mocked download
+    client.put(f"/api/software/sources/{src_id}", headers=headers, json={"approved": True})
+    with patch(
+        "app.api.software.download_and_cache_package",
+        return_value=(f"{pkg_id}/app-2.0.0.msi", 2048, "a" * 64),
+    ) as mock_dl:
+        cached = client.post(f"/api/software/packages/{pkg_id}/cache", headers=headers)
+        assert cached.status_code == 200
+        assert cached.json()["source_origin"] == "internal_repo"
+        assert cached.json()["sha256_checksum"] == "a" * 64
+        mock_dl.assert_called_once()
+
+    # 5. Update Manager: check & upgrade
+    from app.models.models import InstalledApplication
+
+    db = SessionLocal()
+    try:
+        win_host = db.query(InventoryHost).filter(InventoryHost.connection_type == "winrm").first()
+        if win_host:
+            app_rec = InstalledApplication(
+                host_id=win_host.id,
+                hostname=win_host.hostname,
+                app_name="hybrid-app",
+                installed_version="1.0.0",
+                operating_system="windows",
+            )
+            db.add(app_rec)
+            db.commit()
+    finally:
+        db.close()
+
+    chk = client.post("/api/software/updates/check", headers=headers, json={})
+    assert chk.status_code == 200
+    assert any(a["app_name"] == "hybrid-app" and a["update_available"] for a in chk.json())
+
+    # Cleanup
+    client.delete(f"/api/software/packages/{pkg_id}", headers=headers)
+    client.delete(f"/api/software/sources/{src_id}", headers=headers)

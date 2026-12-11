@@ -23,25 +23,33 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  cacheSoftwarePackage,
   cancelSoftwareDeployment,
+  checkForUpdates,
   createSoftwareDeployment,
   createSoftwarePackage,
+  createSoftwareSource,
   deleteSoftwarePackage,
+  fetchInstalledUpdates,
   fetchInventoryGroups,
   fetchInventoryHosts,
   fetchSoftwareDeployments,
   fetchSoftwarePackages,
+  fetchSoftwareSources,
   previewSoftwareDeployment,
   retrySoftwareDeployment,
   updateSoftwarePackage,
+  updateSoftwareSource,
   uploadSoftwarePackageFile,
 } from "../services/api";
 import type {
   DeploymentPreviewResponse,
+  InstalledApplication,
   InventoryGroup,
   InventoryHost,
   SoftwareDeployment,
   SoftwarePackage,
+  SoftwareSource,
   User,
 } from "../types";
 
@@ -49,12 +57,14 @@ interface SoftwarePageProps {
   user: User;
 }
 
-type TabId = "catalogue" | "wizard" | "jobs";
+type TabId = "catalogue" | "sources" | "updates" | "wizard" | "jobs";
 
 export function SoftwarePage({ user }: SoftwarePageProps) {
   const [activeTab, setActiveTab] = useState<TabId>("catalogue");
   const [packages, setPackages] = useState<SoftwarePackage[]>([]);
   const [deployments, setDeployments] = useState<SoftwareDeployment[]>([]);
+  const [sources, setSources] = useState<SoftwareSource[]>([]);
+  const [updates, setUpdates] = useState<InstalledApplication[]>([]);
   const [hosts, setHosts] = useState<InventoryHost[]>([]);
   const [groups, setGroups] = useState<InventoryGroup[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,16 +112,20 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
     setLoading(true);
     setError(null);
     try {
-      const [pkgs, deps, hRes, gList] = await Promise.all([
+      const [pkgs, deps, hRes, gList, srcList, updList] = await Promise.all([
         fetchSoftwarePackages({ search, os: osFilter, version: versionFilter }),
         fetchSoftwareDeployments(),
-        fetchInventoryHosts({ page_size: 500 }),
+        fetchInventoryHosts({ page_size: 100 }),
         fetchInventoryGroups(),
+        fetchSoftwareSources(),
+        fetchInstalledUpdates(),
       ]);
       setPackages(pkgs);
       setDeployments(deps);
       setHosts(hRes.items);
       setGroups(gList);
+      setSources(srcList);
+      setUpdates(updList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load software data");
     } finally {
@@ -314,7 +328,27 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
               : "text-slate-400 hover:text-slate-200"
           }`}
         >
-          Software Catalogue ({packages.length})
+          Application Catalogue ({packages.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("sources")}
+          className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors ${
+            activeTab === "sources"
+              ? "bg-blue-600/20 text-blue-400 border border-blue-500/30"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          Online / Hybrid Sources ({sources.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("updates")}
+          className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors ${
+            activeTab === "updates"
+              ? "bg-blue-600/20 text-blue-400 border border-blue-500/30"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+        >
+          Update Manager ({updates.filter((u) => u.update_available).length})
         </button>
         {canDeploy && (
           <button
@@ -476,6 +510,118 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB: ONLINE / HYBRID SOURCES */}
+      {activeTab === "sources" && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-white">Approved Software Sources (Allowlist)</h3>
+              {isAdmin && (
+                <button
+                  onClick={async () => {
+                    const name = window.prompt("Source Name (e.g. Microsoft Official):");
+                    const base_url = window.prompt("Base HTTPS URL (e.g. https://download.microsoft.com):");
+                    if (name && base_url) {
+                      await createSoftwareSource({ name, base_url, operating_system: "mixed", approved: true, verify_tls: true });
+                      await loadAll();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+                >
+                  <Plus size={13} /> Add Approved Source
+                </button>
+              )}
+            </div>
+            {sources.length === 0 ? (
+              <div className="text-xs text-slate-400 py-6 text-center">No external/internal software sources configured.</div>
+            ) : (
+              <div className="space-y-2">
+                {sources.map((s) => (
+                  <div key={s.id} className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-semibold text-white">{s.name} ({s.domain})</div>
+                      <div className="text-[11px] text-slate-400">{s.base_url} • TLS Verify: {s.verify_tls ? "Yes" : "No"}</div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded text-[10px] ${s.approved ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-300"}`}>
+                        {s.approved ? "Approved" : "Pending Approval"}
+                      </span>
+                      {isAdmin && (
+                        <button
+                          onClick={async () => {
+                            await updateSoftwareSource(s.id, { approved: !s.approved });
+                            await loadAll();
+                          }}
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
+                        >
+                          {s.approved ? "Revoke" : "Approve"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: APPLICATION UPDATE MANAGER */}
+      {activeTab === "updates" && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-white">Application Update Manager</h3>
+              {canDeploy && (
+                <button
+                  onClick={async () => {
+                    const res = await checkForUpdates({});
+                    setUpdates(res);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+                >
+                  <RefreshCw size={13} /> Check for Updates
+                </button>
+              )}
+            </div>
+            {updates.length === 0 ? (
+              <div className="text-xs text-slate-400 py-6 text-center">No installed applications recorded yet.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400">
+                      <th className="pb-2">Host</th>
+                      <th className="pb-2">Application</th>
+                      <th className="pb-2">Installed</th>
+                      <th className="pb-2">Latest</th>
+                      <th className="pb-2">Source</th>
+                      <th className="pb-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {updates.map((u) => (
+                      <tr key={u.id}>
+                        <td className="py-2 text-white font-medium">{u.hostname}</td>
+                        <td className="py-2 text-slate-200">{u.app_name}</td>
+                        <td className="py-2 text-slate-400">{u.installed_version}</td>
+                        <td className="py-2 text-slate-300">{u.latest_version || "—"}</td>
+                        <td className="py-2 text-slate-400">{u.update_source}</td>
+                        <td className="py-2">
+                          <span className={`px-2 py-0.5 rounded text-[10px] ${u.update_available ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-400"}`}>
+                            {u.update_status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

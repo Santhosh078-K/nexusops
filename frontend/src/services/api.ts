@@ -347,3 +347,46 @@ export async function cancelSoftwareDeployment(
 ): Promise<import("../types").SoftwareDeployment> {
   return request(`/api/software/deployments/${id}/cancel`, { method: "POST" });
 }
+
+export async function fetchSoftwareSources(): Promise<import("../types").SoftwareSource[]> {
+  return request("/api/software/sources");
+}
+
+export async function createSoftwareSource(
+  payload: Record<string, unknown>
+): Promise<import("../types").SoftwareSource> {
+  return request("/api/software/sources", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateSoftwareSource(
+  id: number,
+  payload: Record<string, unknown>
+): Promise<import("../types").SoftwareSource> {
+  return request(`/api/software/sources/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function cacheSoftwarePackage(
+  id: number
+): Promise<import("../types").SoftwarePackage> {
+  return request(`/api/software/packages/${id}/cache`, { method: "POST" });
+}
+
+export async function fetchInstalledUpdates(): Promise<import("../types").InstalledApplication[]> {
+  return request("/api/software/updates");
+}
+
+export async function checkForUpdates(payload: {
+  host_ids?: number[];
+  group_ids?: number[];
+}): Promise<import("../types").InstalledApplication[]> {
+  return request("/api/software/updates/check", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

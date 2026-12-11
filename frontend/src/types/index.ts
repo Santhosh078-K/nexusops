@@ -212,6 +212,12 @@ export interface SoftwarePackage {
   silent_args: string | null;
   args_approved: boolean;
   is_active: boolean;
+  source_mode: "online" | "offline" | "hybrid";
+  source_origin: "internet" | "internal_repo" | "manual_upload";
+  source_url: string | null;
+  source_id: number | null;
+  requires_reboot: boolean;
+  cached_at: string | null;
   uploaded_by: number | null;
   created_at: string;
   updated_at: string;
@@ -261,4 +267,30 @@ export interface SoftwareDeployment {
   completed_at: string | null;
   created_at: string;
   results: SoftwareDeploymentResult[];
+}
+
+export interface SoftwareSource {
+  id: number;
+  name: string;
+  base_url: string;
+  domain: string;
+  operating_system: "windows" | "linux" | "mixed";
+  approved: boolean;
+  verify_tls: boolean;
+  created_by: number | null;
+  created_at: string;
+}
+
+export interface InstalledApplication {
+  id: number;
+  host_id: number;
+  hostname: string;
+  app_name: string;
+  installed_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  operating_system: string;
+  update_source: string;
+  update_status: string;
+  last_checked: string;
 }

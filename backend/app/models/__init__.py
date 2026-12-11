@@ -1,6 +1,7 @@
 from app.models.models import (
     ApplicationSetting,
     AuditLog,
+    InstalledApplication,
     InventoryGroup,
     InventoryHost,
     Job,
@@ -10,6 +11,7 @@ from app.models.models import (
     SoftwareDeployment,
     SoftwareDeploymentResult,
     SoftwarePackage,
+    SoftwareSource,
     User,
 )
 

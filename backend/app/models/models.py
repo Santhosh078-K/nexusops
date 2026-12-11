@@ -259,6 +259,40 @@ class Schedule(Base):
     playbook: Mapped["Playbook"] = relationship("Playbook", back_populates="schedules")
 
 
+class SoftwareSource(Base):
+    __tablename__ = "software_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    base_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    domain: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    operating_system: Mapped[str] = mapped_column(String(32), nullable=False, default="mixed")  # windows, linux, mixed
+    approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    verify_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class InstalledApplication(Base):
+    __tablename__ = "installed_applications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    app_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    installed_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    latest_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    update_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    operating_system: Mapped[str] = mapped_column(String(32), nullable=False)
+    update_source: Mapped[str] = mapped_column(String(64), nullable=False, default="internal_repo")
+    update_status: Mapped[str] = mapped_column(String(32), nullable=False, default="up_to_date")  # up_to_date, available, updating, updated, failed
+    last_checked: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SoftwarePackage(Base):
     __tablename__ = "software_packages"
 
@@ -276,6 +310,14 @@ class SoftwarePackage(Base):
     silent_args: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     args_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    source_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="offline")  # online, offline, hybrid
+    source_origin: Mapped[str] = mapped_column(String(32), nullable=False, default="manual_upload")  # internet, internal_repo, manual_upload
+    source_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    source_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("software_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    requires_reboot: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cached_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     uploaded_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

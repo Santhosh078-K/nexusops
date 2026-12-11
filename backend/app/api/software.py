@@ -6,12 +6,15 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin, require_operator, require_viewer
+from datetime import datetime, timezone
 from app.models.models import (
     AuditLog,
+    InstalledApplication,
     InventoryHost,
     SoftwareDeployment,
     SoftwareDeploymentResult,
     SoftwarePackage,
+    SoftwareSource,
     User,
 )
 from app.schemas.software import (
@@ -20,14 +23,22 @@ from app.schemas.software import (
     DeploymentPreviewRequest,
     DeploymentPreviewResponse,
     ExcludedHostInfo,
+    InstalledApplicationOut,
     SoftwareDeploymentOut,
     SoftwarePackageCreate,
     SoftwarePackageOut,
     SoftwarePackageUpdate,
+    SoftwareSourceCreate,
+    SoftwareSourceOut,
+    SoftwareSourceUpdate,
+    UpdateCheckRequest,
+    UpgradeRequest,
 )
 from app.services.software_service import (
     SOFTWARE_STORAGE_ROOT,
     check_host_compatibility,
+    download_and_cache_package,
+    extract_domain,
     stream_save_package,
     validate_storage_path,
 )
@@ -101,6 +112,11 @@ def create_package(
         silent_args=payload.silent_args,
         args_approved=payload.args_approved if payload.package_type == "exe" else True,
         is_active=payload.is_active,
+        source_mode=payload.source_mode,
+        source_origin=payload.source_origin,
+        source_url=payload.source_url,
+        source_id=payload.source_id,
+        requires_reboot=payload.requires_reboot,
         uploaded_by=admin.id,
     )
     db.add(pkg)
@@ -394,4 +410,237 @@ def cancel_deployment(
     _audit(db, user.id, "SOFTWARE_DEPLOYMENT_CANCELLED", f"deployment:{dep.id}", "Cancelled by user")
     db.commit()
     db.refresh(dep)
+    return dep
+
+
+# ---------------------------------------------------------------------------
+# Approved Software Sources (Online / Hybrid Mode)
+# ---------------------------------------------------------------------------
+
+@router.get("/sources", response_model=List[SoftwareSourceOut])
+def list_sources(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    return db.query(SoftwareSource).order_by(SoftwareSource.id.desc()).all()
+
+
+@router.post("/sources", response_model=SoftwareSourceOut, status_code=status.HTTP_201_CREATED)
+def create_source(
+    payload: SoftwareSourceCreate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    domain = extract_domain(payload.base_url)
+    if db.query(SoftwareSource).filter(SoftwareSource.name == payload.name).first():
+        raise HTTPException(status_code=409, detail="Software source name already exists")
+
+    src = SoftwareSource(
+        name=payload.name,
+        base_url=payload.base_url.rstrip("/"),
+        domain=domain,
+        operating_system=payload.operating_system,
+        approved=payload.approved,
+        verify_tls=payload.verify_tls,
+        created_by=admin.id,
+    )
+    db.add(src)
+    db.flush()
+    _audit(db, admin.id, "SOFTWARE_SOURCE_CREATED", src.name, f"domain={domain}, approved={src.approved}")
+    db.commit()
+    db.refresh(src)
+    return src
+
+
+@router.put("/sources/{source_id}", response_model=SoftwareSourceOut)
+def update_source(
+    source_id: int,
+    payload: SoftwareSourceUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    src = db.query(SoftwareSource).filter(SoftwareSource.id == source_id).first()
+    if not src:
+        raise HTTPException(status_code=404, detail="Software source not found")
+
+    data = payload.model_dump(exclude_unset=True)
+    if "base_url" in data and data["base_url"]:
+        src.domain = extract_domain(data["base_url"])
+        data["base_url"] = data["base_url"].rstrip("/")
+    for k, v in data.items():
+        setattr(src, k, v)
+
+    _audit(db, admin.id, "SOFTWARE_SOURCE_UPDATED", src.name, f"approved={src.approved}")
+    db.commit()
+    db.refresh(src)
+    return src
+
+
+@router.delete("/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_source(
+    source_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    src = db.query(SoftwareSource).filter(SoftwareSource.id == source_id).first()
+    if not src:
+        raise HTTPException(status_code=404, detail="Software source not found")
+    _audit(db, admin.id, "SOFTWARE_SOURCE_DELETED", src.name, f"id={src.id}")
+    db.delete(src)
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Hybrid Cache: Download from Approved External Source -> Internal Repo
+# ---------------------------------------------------------------------------
+
+@router.post("/packages/{package_id}/cache", response_model=SoftwarePackageOut)
+async def cache_package_from_source(
+    package_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    pkg = db.query(SoftwarePackage).filter(SoftwarePackage.id == package_id).first()
+    if not pkg:
+        raise HTTPException(status_code=404, detail="Software package not found")
+    if not pkg.source_url:
+        raise HTTPException(status_code=400, detail="Package has no source_url configured")
+
+    domain = extract_domain(pkg.source_url)
+    approved_src = (
+        db.query(SoftwareSource)
+        .filter(SoftwareSource.domain == domain, SoftwareSource.approved.is_(True))
+        .first()
+    )
+    if not approved_src:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Domain '{domain}' is not in the approved software sources allowlist",
+        )
+
+    rel_path, size_bytes, checksum = await download_and_cache_package(
+        pkg,
+        pkg.source_url,
+        verify_tls=approved_src.verify_tls,
+        expected_sha256=pkg.sha256_checksum,
+    )
+    pkg.repository_path = rel_path
+    pkg.file_size = size_bytes
+    pkg.sha256_checksum = checksum
+    pkg.source_origin = "internal_repo"
+    pkg.source_id = approved_src.id
+    pkg.cached_at = datetime.now(timezone.utc)
+
+    _audit(
+        db,
+        admin.id,
+        "SOFTWARE_PACKAGE_CACHED",
+        f"{pkg.name}:{pkg.version}",
+        f"domain={domain}, size={size_bytes}",
+    )
+    db.commit()
+    db.refresh(pkg)
+    return pkg
+
+
+# ---------------------------------------------------------------------------
+# Application Update Manager
+# ---------------------------------------------------------------------------
+
+@router.get("/updates", response_model=List[InstalledApplicationOut])
+def list_installed_updates(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    return db.query(InstalledApplication).order_by(InstalledApplication.id.desc()).all()
+
+
+@router.post("/updates/check", response_model=List[InstalledApplicationOut])
+def check_for_updates(
+    payload: UpdateCheckRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_operator),
+):
+    hosts_q = db.query(InventoryHost)
+    if payload.host_ids:
+        hosts_q = hosts_q.filter(InventoryHost.id.in_(payload.host_ids))
+    elif payload.group_ids:
+        hosts_q = hosts_q.filter(InventoryHost.inventory_group_id.in_(payload.group_ids))
+    hosts = hosts_q.all()
+
+    packages = {p.name: p for p in db.query(SoftwarePackage).filter(SoftwarePackage.is_active.is_(True)).all()}
+    apps = db.query(InstalledApplication).filter(
+        InstalledApplication.host_id.in_([h.id for h in hosts])
+    ).all() if hosts else db.query(InstalledApplication).all()
+
+    now = datetime.now(timezone.utc)
+    for app in apps:
+        pkg = packages.get(app.app_name)
+        app.last_checked = now
+        if pkg and pkg.version != app.installed_version:
+            app.latest_version = pkg.version
+            app.update_available = True
+            app.update_status = "available"
+            app.update_source = pkg.source_origin
+        else:
+            app.latest_version = app.installed_version
+            app.update_available = False
+            app.update_status = "up_to_date"
+
+    _audit(db, user.id, "UPDATE_CHECK_RUN", f"apps={len(apps)}", "Checked installed application versions")
+    db.commit()
+    return apps
+
+
+@router.post("/updates/upgrade", response_model=SoftwareDeploymentOut, status_code=status.HTTP_201_CREATED)
+def upgrade_application(
+    payload: UpgradeRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_operator),
+):
+    if not payload.confirmed:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required for application upgrades")
+
+    pkg = db.query(SoftwarePackage).filter(SoftwarePackage.id == payload.package_id).first()
+    if not pkg or not pkg.is_active:
+        raise HTTPException(status_code=404, detail="Approved software package not found")
+
+    hosts_q = db.query(InventoryHost)
+    if payload.host_ids:
+        hosts_q = hosts_q.filter(InventoryHost.id.in_(payload.host_ids))
+    elif payload.group_ids:
+        hosts_q = hosts_q.filter(InventoryHost.inventory_group_id.in_(payload.group_ids))
+    hosts = hosts_q.all()
+
+    compatible, _ = check_host_compatibility(pkg, hosts)
+    if not compatible:
+        raise HTTPException(status_code=400, detail="No compatible target hosts for upgrade")
+
+    hostnames = [h.hostname for h in compatible]
+    dep = SoftwareDeployment(
+        package_id=pkg.id,
+        package_name=pkg.name,
+        package_version=pkg.version,
+        target_os=pkg.operating_system,
+        install_mode="upgrade",
+        target_hosts=json.dumps(hostnames),
+        status="queued",
+        started_by=user.id,
+    )
+    db.add(dep)
+    db.flush()
+    for hostname in hostnames:
+        db.add(
+            SoftwareDeploymentResult(
+                deployment_id=dep.id,
+                hostname=hostname,
+                status="queued",
+                verification_status="pending",
+            )
+        )
+
+    _audit(db, user.id, "APP_UPGRADE_STARTED", f"{pkg.name}:{pkg.version}", f"hosts={','.join(hostnames)}")
+    db.commit()
+    db.refresh(dep)
+    launch_deployment_thread(dep.id)
     return dep

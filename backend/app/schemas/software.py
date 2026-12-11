@@ -15,6 +15,11 @@ class SoftwarePackageBase(BaseModel):
     silent_args: Optional[str] = Field(default=None, max_length=255)
     args_approved: bool = False
     is_active: bool = True
+    source_mode: str = Field(default="offline", pattern="^(online|offline|hybrid)$")
+    source_origin: str = Field(default="manual_upload", pattern="^(internet|internal_repo|manual_upload)$")
+    source_url: Optional[str] = Field(default=None, max_length=512)
+    source_id: Optional[int] = None
+    requires_reboot: bool = False
 
 
 class SoftwarePackageCreate(SoftwarePackageBase):
@@ -29,6 +34,10 @@ class SoftwarePackageUpdate(BaseModel):
     silent_args: Optional[str] = Field(default=None, max_length=255)
     args_approved: Optional[bool] = None
     is_active: Optional[bool] = None
+    source_mode: Optional[str] = Field(default=None, pattern="^(online|offline|hybrid)$")
+    source_url: Optional[str] = Field(default=None, max_length=512)
+    source_id: Optional[int] = None
+    requires_reboot: Optional[bool] = None
 
 
 class SoftwarePackageOut(SoftwarePackageBase):
@@ -36,6 +45,7 @@ class SoftwarePackageOut(SoftwarePackageBase):
     repository_path: str
     file_size: int
     sha256_checksum: Optional[str] = None
+    cached_at: Optional[datetime] = None
     uploaded_by: Optional[int] = None
     created_at: datetime
     updated_at: datetime
@@ -110,3 +120,62 @@ class SoftwareDeploymentOut(BaseModel):
     results: List[SoftwareDeploymentResultOut] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
+
+
+class SoftwareSourceCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    base_url: str = Field(..., min_length=8, max_length=512)
+    operating_system: str = Field(default="mixed", pattern="^(windows|linux|mixed)$")
+    approved: bool = False
+    verify_tls: bool = True
+
+
+class SoftwareSourceUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    base_url: Optional[str] = Field(default=None, min_length=8, max_length=512)
+    operating_system: Optional[str] = Field(default=None, pattern="^(windows|linux|mixed)$")
+    approved: Optional[bool] = None
+    verify_tls: Optional[bool] = None
+
+
+class SoftwareSourceOut(BaseModel):
+    id: int
+    name: str
+    base_url: str
+    domain: str
+    operating_system: str
+    approved: bool
+    verify_tls: bool
+    created_by: Optional[int] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class InstalledApplicationOut(BaseModel):
+    id: int
+    host_id: int
+    hostname: str
+    app_name: str
+    installed_version: str
+    latest_version: Optional[str] = None
+    update_available: bool
+    operating_system: str
+    update_source: str
+    update_status: str
+    last_checked: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class UpdateCheckRequest(BaseModel):
+    host_ids: List[int] = Field(default_factory=list)
+    group_ids: List[int] = Field(default_factory=list)
+
+
+class UpgradeRequest(BaseModel):
+    app_name: str
+    package_id: int
+    host_ids: List[int] = Field(default_factory=list)
+    group_ids: List[int] = Field(default_factory=list)
+    confirmed: bool = False
