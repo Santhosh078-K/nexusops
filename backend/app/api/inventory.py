@@ -747,7 +747,10 @@ def update_group(
     if not grp:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Group not found")
     if payload.name is not None:
-        grp.name = payload.name.strip()
+        new_name = payload.name.strip()
+        if db.query(InventoryGroup).filter(InventoryGroup.name == new_name, InventoryGroup.id != group_id).first():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Group name already exists.")
+        grp.name = new_name
     if payload.description is not None:
         grp.description = payload.description
     if payload.operating_system is not None:

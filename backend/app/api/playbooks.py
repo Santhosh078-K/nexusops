@@ -147,10 +147,22 @@ def create_from_template(
 
 @router.get("/recommendations")
 def get_playbook_recommendations(
-    os_type: str = Query(default="linux"),
+    os_type: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
-    return {"os_type": os_type, "recommendations": get_recommendations(os_type)}
+    if os_type:
+        return {"os_type": os_type, "recommendations": get_recommendations(os_type)}
+
+    active_hosts = db.query(InventoryHost).filter(InventoryHost.is_active == True).all()
+    win_count = sum(1 for h in active_hosts if h.connection_type == "winrm" or "win" in (h.operating_system or "").lower())
+    linux_count = len(active_hosts) - win_count
+    detected_os = "windows" if win_count > linux_count else "linux"
+    return {
+        "os_type": detected_os,
+        "inventory_summary": {"linux_hosts": linux_count, "windows_hosts": win_count},
+        "recommendations": get_recommendations(detected_os),
+    }
 
 
 @router.get("/{playbook_id}", response_model=PlaybookDetailOut)
@@ -646,6 +658,7 @@ def execute_playbook_async_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_operator),
 ):
+    # pyrefly: ignore[missing-import]
     from app.workers.playbook_worker import enqueue_playbook_job
 
     if not payload.confirm_execution:
@@ -703,6 +716,8 @@ def cancel_playbook_job(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_operator),
 ):
+    from app.workers.playbook_worker import request_job_cancellation
+
     job = db.query(Job).filter(Job.id == job_id).first()
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
@@ -713,4 +728,5 @@ def cancel_playbook_job(
     job.status = "cancelled"
     job.completed_at = datetime.now(timezone.utc)
     db.commit()
+    request_job_cancellation(job.id)
     return {"job_id": job.id, "status": job.status}

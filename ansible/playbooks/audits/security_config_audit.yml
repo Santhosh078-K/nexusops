@@ -1,0 +1,13 @@
+---
+- name: Security Configuration Audit
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Check sshd_config PermitRootLogin
+      ansible.builtin.command: grep -i '^PermitRootLogin' /etc/ssh/sshd_config
+      changed_when: false
+      failed_when: false
+      register: sshd_root
+    - name: Display result
+      ansible.builtin.debug:
+        var: sshd_root.stdout_lines

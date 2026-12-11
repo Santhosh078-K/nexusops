@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -195,6 +196,8 @@ def execute_playbook(
     check_mode: bool,
     forks: int,
     extra_vars: Dict[str, Any],
+    existing_job: Optional[Job] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> Tuple[Job, str, str]:
     """Execute an approved playbook against validated inventory hosts using ansible-runner."""
     resolved_pb = resolve_playbook_path(playbook.file_path, must_exist=True)
@@ -231,16 +234,21 @@ def execute_playbook(
     }
 
     started_at = datetime.now(timezone.utc)
-    job = Job(
-        job_name=f"Playbook: {playbook.name}",
-        playbook_id=playbook.id,
-        status="running",
-        target_hosts=", ".join(h.hostname for h in hosts),
-        check_mode=check_mode,
-        started_by=user.id,
-        started_at=started_at,
-    )
-    db.add(job)
+    if existing_job is not None:
+        job = existing_job
+        job.status = "running"
+        job.started_at = started_at
+    else:
+        job = Job(
+            job_name=f"Playbook: {playbook.name}",
+            playbook_id=playbook.id,
+            status="running",
+            target_hosts=", ".join(h.hostname for h in hosts),
+            check_mode=check_mode,
+            started_by=user.id,
+            started_at=started_at,
+        )
+        db.add(job)
     db.flush()
 
     stdout_text = ""
@@ -265,6 +273,7 @@ def execute_playbook(
             quiet=True,
             timeout=120,
             envvars=envvars,
+            cancel_callback=cancel_event.is_set if cancel_event else None,
         )
 
         if runner.stdout:
@@ -272,8 +281,10 @@ def execute_playbook(
         if runner.stderr:
             stderr_text = redact_secrets(runner.stderr.read())
 
-        job.status = "completed" if runner.rc == 0 else "failed"
-        job.completed_at = datetime.now(timezone.utc)
+        db.refresh(job)
+        if job.status != "cancelled":
+            job.status = "completed" if runner.rc == 0 else "failed"
+            job.completed_at = datetime.now(timezone.utc)
 
         for h in hosts:
             db.add(

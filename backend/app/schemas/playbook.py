@@ -39,7 +39,7 @@ class PlaybookCreateRequest(BaseModel):
     category: str = "linux"
     os_compatibility: str = "linux"
     content: str = Field(..., min_length=1)
-    approved: bool = True
+    approved: bool = False
 
 
 class PlaybookUpdateRequest(BaseModel):
