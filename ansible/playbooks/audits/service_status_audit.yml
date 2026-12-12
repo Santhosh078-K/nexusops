@@ -5,4 +5,34 @@
   vars:
     target_service: ssh
   tasks:
-  
+    - name: Check service status using shell command (more compatible)
+      ansible.builtin.shell:
+        cmd: "systemctl is-active {{ target_service }} 2>/dev/null; echo $?"
+        warn: false
+      register: service_status_result
+      changed_when: false
+      tags:
+        - audit
+        - service_status
+      ignore_errors: true
+
+    - name: Set service status facts
+      ansible.builtin.set_fact:
+        service_name: "{{ target_service }}"
+        service_status: "stopped"
+        service_code: 1
+      when: service_status_result.rc != 0
+
+    - name: Set service status facts
+      ansible.builtin.set_fact:
+        service_name: "{{ target_service }}"
+        service_status: "running"
+        service_code: 0
+      when: service_status_result.rc == 0
+
+    - name: Debug service status
+      ansible.builtin.debug:
+        msg: "Service {{ service_name }} is {{ service_status }} (Code: {{ service_code }})"
+      tags:
+        - audit
+        - service_status
