@@ -7,6 +7,7 @@ import { PlaybooksPage } from "./playbooks/PlaybooksPage";
 import { PlaybookStudioPage } from "./playbooks/PlaybookStudioPage";
 import { RecommendationsPage } from "./playbooks/RecommendationsPage";
 import { SoftwarePage } from "./deployments/SoftwarePage";
+import { ReportsPage } from "./reports/ReportsPage";
 import { clearToken, fetchMe, getToken } from "./services/api";
 import type { User } from "./types";
 
@@ -69,7 +70,8 @@ export function App() {
       {activeSection === "studio" && <PlaybookStudioPage />}
       {activeSection === "recommendations" && <RecommendationsPage />}
       {activeSection === "deployments" && <SoftwarePage user={user} />}
-      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && (
+      {activeSection === "reports" && <ReportsPage />}
+      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && (
         <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center">
           <h3 className="text-lg font-semibold text-white capitalize mb-2">
             {activeSection} Module

@@ -1,6 +1,6 @@
 ---
 - name: NexusOps Controlled Windows Software Deployment
-  hosts: "{{ target_hosts }}"
+  hosts: "{{ target_hosts | default('all') }}"
   gather_facts: true
   vars:
     temp_dir: 'C:\Windows\Temp\nexusops_deploy'
