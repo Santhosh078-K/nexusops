@@ -206,6 +206,12 @@ class Job(Base):
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     execution_duration: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=5, server_default="5")
+    locked_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    locked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    parent_job_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    schedule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
 
     playbook: Mapped[Optional["Playbook"]] = relationship("Playbook", back_populates="jobs")
     started_by_user: Mapped[Optional["User"]] = relationship("User", back_populates="jobs")
@@ -248,15 +254,53 @@ class Schedule(Base):
     __tablename__ = "schedules"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False, default="Scheduled Job", server_default="Scheduled Job")
     playbook_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("playbooks.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    schedule_type: Mapped[str] = mapped_column(String(32), nullable=False, default="cron", server_default="cron")  # once, daily, weekly, monthly, cron
     schedule_expression: Mapped[str] = mapped_column(String(128), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="Asia/Kolkata", server_default="Asia/Kolkata")
     target_group: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    target_hosts: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    extra_vars: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    start_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    end_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    maintenance_window_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     playbook: Mapped["Playbook"] = relationship("Playbook", back_populates="schedules")
+
+
+class MaintenanceWindow(Base):
+    __tablename__ = "maintenance_windows"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    start_hour_utc: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    end_hour_utc: Mapped[int] = mapped_column(Integer, nullable=False, default=23)
+    days_of_week: Mapped[str] = mapped_column(String(64), nullable=False, default="0,1,2,3,4,5,6")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)  # job_started, job_completed, job_failed, job_cancelled, schedule_missed
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    job_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class SoftwareSource(Base):
