@@ -1,6 +1,9 @@
 from app.models.models import (
     ApplicationSetting,
+    ApprovalRequest,
     AuditLog,
+    BackupRecord,
+    EncryptedSecret,
     InstalledApplication,
     InventoryGroup,
     InventoryHost,
@@ -9,12 +12,14 @@ from app.models.models import (
     MaintenanceWindow,
     Notification,
     Playbook,
+    RoleDefinition,
     Schedule,
     SoftwareDeployment,
     SoftwareDeploymentResult,
     SoftwarePackage,
     SoftwareSource,
     User,
+    UserSession,
 )
 
 __all__ = [

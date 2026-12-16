@@ -9,6 +9,9 @@ import { RecommendationsPage } from "./playbooks/RecommendationsPage";
 import { SoftwarePage } from "./deployments/SoftwarePage";
 import { ReportsPage } from "./reports/ReportsPage";
 import { JobsPage } from "./jobs/JobsPage";
+import { UsersPage } from "./admin/UsersPage";
+import { AuditPage } from "./admin/AuditPage";
+import { SettingsPage } from "./settings/SettingsPage";
 import { clearToken, fetchMe, getToken } from "./services/api";
 import type { User } from "./types";
 
@@ -74,7 +77,10 @@ export function App() {
       {activeSection === "reports" && <ReportsPage />}
       {activeSection === "jobs" && <JobsPage user={user} initialTab="jobs" />}
       {activeSection === "schedules" && <JobsPage user={user} initialTab="schedules" />}
-      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && (
+      {activeSection === "users" && <UsersPage />}
+      {activeSection === "audit" && <AuditPage />}
+      {activeSection === "settings" && <SettingsPage />}
+      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && activeSection !== "users" && activeSection !== "audit" && activeSection !== "settings" && (
         <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center">
           <h3 className="text-lg font-semibold text-white capitalize mb-2">
             {activeSection} Module
