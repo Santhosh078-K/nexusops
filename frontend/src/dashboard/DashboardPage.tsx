@@ -2,22 +2,25 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertCircle,
+  ArrowRight,
+  Bot,
+  Calendar,
   CheckCircle2,
-  Cpu,
-  Database,
   FileText,
   Monitor,
-  Package,
   Play,
   RefreshCw,
-  Server,
+  Rocket,
+  Settings,
   ShieldCheck,
+  Sparkles,
   Terminal,
+  Zap,
 } from "lucide-react";
 import {
+  Area,
+  AreaChart,
   Cell,
-  Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -37,7 +40,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<string>("");
+  const [aiPrompt, setAiPrompt] = useState("");
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -45,7 +48,6 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
     try {
       const data = await fetchDashboardStats();
       setStats(data);
-      setLastUpdated(new Date().toLocaleTimeString());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load dashboard");
     } finally {
@@ -73,414 +75,321 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
     );
   }
 
-  const onlinePct =
+  const healthPct =
     stats.total_hosts > 0
-      ? ((stats.online_hosts / stats.total_hosts) * 100).toFixed(1)
-      : "0.0";
-  const offlinePct =
-    stats.total_hosts > 0
-      ? ((stats.offline_hosts / stats.total_hosts) * 100).toFixed(1)
-      : "0.0";
-  const winPct =
-    stats.total_hosts > 0
-      ? ((stats.windows_hosts / stats.total_hosts) * 100).toFixed(1)
-      : "0.0";
-  const linPct =
-    stats.total_hosts > 0
-      ? ((stats.linux_hosts / stats.total_hosts) * 100).toFixed(1)
-      : "0.0";
+      ? Math.round((stats.online_hosts / stats.total_hosts) * 100)
+      : 0;
 
   const healthData = [
     { name: "Online", value: stats.online_hosts || 0, color: "#10b981" },
-    { name: "Offline", value: stats.offline_hosts || 0, color: "#f43f5e" },
+    { name: "Issues", value: stats.offline_hosts || 0, color: "#f59e0b" },
     {
-      name: "Unknown",
+      name: "Offline",
       value: stats.total_hosts === 0 ? 1 : stats.unknown_hosts,
-      color: "#334155",
+      color: "#475569",
     },
   ];
 
-  const distData = [
-    { name: "Windows", value: stats.windows_hosts, color: "#3b82f6" },
-    { name: "Linux", value: stats.linux_hosts, color: "#10b981" },
-  ];
-
-  const jobChartData = [
-    {
-      label: "Current",
-      success: stats.successful_jobs,
-      failed: stats.failed_jobs,
-      running: stats.active_jobs,
-    },
+  const trendData = [
+    { label: "Total", value: stats.total_hosts },
+    { label: "Online", value: stats.online_hosts },
+    { label: "Jobs", value: stats.successful_jobs + stats.active_jobs },
   ];
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
-            <Activity size={20} />
-          </div>
+      {/* Top Hero Row: Welcome + 4 KPI Cards */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center">
+        <div className="xl:col-span-5 flex items-center justify-between">
           <div>
-            <h1 className="text-lg font-bold text-white leading-tight">
-              Dashboard
+            <h1 className="text-xl font-bold text-white">
+              Welcome back, Administrator!
             </h1>
-            <p className="text-xs text-slate-400">
-              IT Infrastructure Overview &amp; Automation Control
+            <p className="text-xs text-slate-400 mt-0.5">
+              Your infrastructure is under control
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            Last Updated: {lastUpdated || "Just now"}
-          </span>
           <button
             onClick={loadStats}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+            className="p-2 rounded-lg bg-[#0b1324] border border-slate-800 text-slate-400 hover:text-white"
+            title="Refresh"
           >
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
-            Refresh
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
-      </div>
 
-      {/* 6 KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-blue-500/15 text-blue-400">
-            <Server size={20} />
-          </div>
-          <div>
-            <div className="text-[11px] text-slate-400">Total Hosts</div>
-            <div className="text-xl font-bold text-white">{stats.total_hosts}</div>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-emerald-500/20 flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-emerald-500/15 text-emerald-400">
-            <CheckCircle2 size={20} />
-          </div>
-          <div>
-            <div className="text-[11px] text-slate-400">Online</div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-bold text-white">{stats.online_hosts}</span>
-              <span className="text-[11px] text-emerald-400">{onlinePct}%</span>
+        <div className="xl:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-xl bg-[#0b1324] border border-slate-800/80 flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-blue-500/15 text-blue-400">
+              <Monitor size={18} />
+            </div>
+            <div>
+              <div className="text-lg font-bold text-white leading-tight">{stats.total_hosts}</div>
+              <div className="text-[11px] text-slate-400">Total Hosts</div>
             </div>
           </div>
-        </div>
 
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-rose-500/20 flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-rose-500/15 text-rose-400">
-            <AlertCircle size={20} />
-          </div>
-          <div>
-            <div className="text-[11px] text-slate-400">Offline</div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-bold text-white">{stats.offline_hosts}</span>
-              <span className="text-[11px] text-rose-400">{offlinePct}%</span>
+          <div className="p-3.5 rounded-xl bg-[#0b1324] border border-emerald-500/20 flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400">
+              <CheckCircle2 size={18} />
+            </div>
+            <div>
+              <div className="text-lg font-bold text-white leading-tight">{stats.online_hosts}</div>
+              <div className="text-[11px] text-slate-400">Online</div>
             </div>
           </div>
-        </div>
 
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-sky-500/15 text-sky-400">
-            <Monitor size={20} />
-          </div>
-          <div>
-            <div className="text-[11px] text-slate-400">Windows</div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-bold text-white">{stats.windows_hosts}</span>
-              <span className="text-[11px] text-sky-400">{winPct}%</span>
+          <div className="p-3.5 rounded-xl bg-[#0b1324] border border-rose-500/20 flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-rose-500/15 text-rose-400">
+              <AlertCircle size={18} />
+            </div>
+            <div>
+              <div className="text-lg font-bold text-white leading-tight">{stats.offline_hosts + stats.failed_jobs}</div>
+              <div className="text-[11px] text-slate-400">Issues</div>
             </div>
           </div>
-        </div>
 
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-indigo-500/15 text-indigo-400">
-            <Terminal size={20} />
-          </div>
-          <div>
-            <div className="text-[11px] text-slate-400">Linux</div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-xl font-bold text-white">{stats.linux_hosts}</span>
-              <span className="text-[11px] text-indigo-400">{linPct}%</span>
+          <div className="p-3.5 rounded-xl bg-[#0b1324] border border-emerald-500/20 flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400">
+              <Play size={18} />
             </div>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-cyan-500/20 flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-cyan-500/15 text-cyan-400">
-            <Cpu size={20} />
-          </div>
-          <div>
-            <div className="text-[11px] text-slate-400">Active Jobs</div>
-            <div className="text-xl font-bold text-white">{stats.active_jobs}</div>
+            <div>
+              <div className="text-lg font-bold text-white leading-tight">{stats.active_jobs}</div>
+              <div className="text-[11px] text-slate-400">Running Jobs</div>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Middle Row: Infrastructure Health | Job Statistics | Quick Actions */}
+      {/* Middle Row: Quick Actions + AI Assistant */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Infrastructure Health */}
-        <div className="lg:col-span-4 p-4 rounded-xl bg-[#0b1324] border border-slate-800/80">
-          <h3 className="text-xs font-semibold text-slate-200 mb-3">
-            Infrastructure Health
-          </h3>
-          <div className="flex items-center justify-around">
-            <div className="relative h-32 w-32">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={healthData}
-                    dataKey="value"
-                    innerRadius={42}
-                    outerRadius={56}
-                    stroke="none"
-                  >
-                    {healthData.map((entry, idx) => (
-                      <Cell key={idx} fill={entry.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-lg font-bold text-white">{onlinePct}%</span>
-                <span className="text-[10px] text-emerald-400">Healthy</span>
-              </div>
-            </div>
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-6">
-                <span className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-                  Online
-                </span>
-                <span className="font-semibold text-white">{stats.online_hosts}</span>
-              </div>
-              <div className="flex items-center justify-between gap-6">
-                <span className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                  Offline
-                </span>
-                <span className="font-semibold text-white">{stats.offline_hosts}</span>
-              </div>
-              <div className="flex items-center justify-between gap-6">
-                <span className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-full bg-slate-600" />
-                  Unknown
-                </span>
-                <span className="font-semibold text-white">{stats.unknown_hosts}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Job Statistics */}
-        <div className="lg:col-span-5 p-4 rounded-xl bg-[#0b1324] border border-slate-800/80">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs font-semibold text-slate-200">
-              Job Statistics
-            </h3>
-            <div className="flex items-center gap-3 text-[11px]">
-              <span className="flex items-center gap-1 text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" /> Success
-              </span>
-              <span className="flex items-center gap-1 text-rose-400">
-                <span className="h-2 w-2 rounded-full bg-rose-400" /> Failed
-              </span>
-              <span className="flex items-center gap-1 text-blue-400">
-                <span className="h-2 w-2 rounded-full bg-blue-400" /> Running
-              </span>
-            </div>
-          </div>
-          <div className="h-36">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={jobChartData}>
-                <XAxis dataKey="label" stroke="#64748b" fontSize={11} />
-                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#0f172a",
-                    borderColor: "#1e293b",
-                    fontSize: "12px",
-                  }}
-                />
-                <Line type="monotone" dataKey="success" stroke="#10b981" strokeWidth={2} />
-                <Line type="monotone" dataKey="failed" stroke="#f43f5e" strokeWidth={2} />
-                <Line type="monotone" dataKey="running" stroke="#3b82f6" strokeWidth={2} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Quick Actions */}
-        <div className="lg:col-span-3 p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 flex flex-col justify-between">
-          <h3 className="text-xs font-semibold text-slate-200 mb-3">
+        <div className="lg:col-span-8 p-5 rounded-xl bg-[#0b1324] border border-slate-800/80 flex flex-col justify-between">
+          <div className="flex items-center gap-2 text-sm font-semibold text-white mb-4">
+            <Zap size={16} className="text-amber-400" />
             Quick Actions
-          </h3>
-          <div className="grid grid-cols-3 gap-2">
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <button
+              onClick={() => onNavigate("onboarding")}
+              className="p-4 rounded-xl bg-gradient-to-b from-blue-600/15 to-slate-900/80 border border-blue-500/25 hover:border-blue-400/60 flex flex-col items-center text-center gap-2 transition-all"
+            >
+              <div className="p-2.5 rounded-lg bg-sky-500/20 text-sky-400">
+                <Monitor size={24} />
+              </div>
+              <div className="text-xs font-semibold text-white">Add Windows PC</div>
+              <div className="text-[10px] text-slate-400">(Just enter name &amp; IP)</div>
+            </button>
+
+            <button
+              onClick={() => onNavigate("onboarding")}
+              className="p-4 rounded-xl bg-gradient-to-b from-slate-800/40 to-slate-900/80 border border-slate-700/60 hover:border-slate-500 flex flex-col items-center text-center gap-2 transition-all"
+            >
+              <div className="p-2.5 rounded-lg bg-amber-500/20 text-amber-400">
+                <Terminal size={24} />
+              </div>
+              <div className="text-xs font-semibold text-white">Add Linux PC</div>
+              <div className="text-[10px] text-slate-400">(Enter SSH details)</div>
+            </button>
+
+            <button
+              onClick={() => onNavigate("ai")}
+              className="p-4 rounded-xl bg-gradient-to-b from-purple-600/15 to-slate-900/80 border border-purple-500/25 hover:border-purple-400/60 flex flex-col items-center text-center gap-2 transition-all"
+            >
+              <div className="p-2.5 rounded-lg bg-purple-500/20 text-purple-400">
+                <Bot size={24} />
+              </div>
+              <div className="text-xs font-semibold text-white">Ask AI</div>
+              <div className="text-[10px] text-slate-400">(Create &amp; Recommend)</div>
+            </button>
+
             <button
               onClick={() => onNavigate("playbooks")}
-              className="p-3 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 flex flex-col items-center gap-1.5 text-[11px] font-medium text-blue-200 transition-colors"
+              className="p-4 rounded-xl bg-gradient-to-b from-blue-600/15 to-slate-900/80 border border-blue-500/25 hover:border-blue-400/60 flex flex-col items-center text-center gap-2 transition-all"
             >
-              <Play size={16} className="text-blue-400" />
-              Run Playbook
-            </button>
-            <button
-              onClick={() => onNavigate("deployments")}
-              className="p-3 rounded-lg bg-sky-600/15 hover:bg-sky-600/25 border border-sky-500/25 flex flex-col items-center gap-1.5 text-[11px] font-medium text-sky-200 transition-colors"
-            >
-              <Package size={16} className="text-sky-400" />
-              Deploy Software
-            </button>
-            <button
-              onClick={() => onNavigate("monitoring")}
-              className="p-3 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/25 flex flex-col items-center gap-1.5 text-[11px] font-medium text-emerald-200 transition-colors"
-            >
-              <ShieldCheck size={16} className="text-emerald-400" />
-              Server Audit
+              <div className="p-2.5 rounded-lg bg-blue-500/20 text-blue-400">
+                <Play size={24} />
+              </div>
+              <div className="text-xs font-semibold text-white">Run Playbook</div>
+              <div className="text-[10px] text-slate-400">(Automate Tasks)</div>
             </button>
           </div>
-          <button
-            onClick={() => onNavigate("reports")}
-            className="mt-2 w-full py-2 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 flex items-center justify-center gap-2 text-xs font-medium text-slate-200 transition-colors"
-          >
-            <FileText size={14} className="text-blue-400" />
-            View Reports
-          </button>
+        </div>
+
+        {/* AI Assistant Card */}
+        <div className="lg:col-span-4 p-5 rounded-xl bg-gradient-to-br from-[#0b1324] to-[#111936] border border-blue-500/25 flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <Bot size={15} className="text-blue-400" /> AI Assistant
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              Local AI • Ollama
+            </span>
+          </div>
+
+          <div className="text-center py-1">
+            <div className="inline-flex p-3 rounded-2xl bg-blue-500/15 border border-blue-500/30 text-blue-400 mb-2">
+              <Bot size={26} />
+            </div>
+            <div className="text-sm font-bold text-white">How can I help you?</div>
+            <div className="text-[11px] text-slate-400">
+              Create playbooks, get recommendations or troubleshoot issues.
+            </div>
+          </div>
+
+          <div className="flex gap-1.5">
+            <input
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder="e.g. Check disk usage on Linux servers..."
+              className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+            />
+            <button
+              onClick={() => onNavigate("ai")}
+              className="p-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
+              title="Open AI Assistant"
+            >
+              <ArrowRight size={14} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+            <button onClick={() => onNavigate("ai")} className="py-1.5 px-2 rounded bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white truncate">
+              Recommendations
+            </button>
+            <button onClick={() => onNavigate("ai")} className="py-1.5 px-2 rounded bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white truncate">
+              Generate Playbook
+            </button>
+            <button onClick={() => onNavigate("ai")} className="py-1.5 px-2 rounded bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white truncate">
+              Troubleshoot
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Bottom Row: Host Distribution | Recent Jobs */}
+      {/* Lower Row: Infrastructure Overview + Recent Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 p-4 rounded-xl bg-[#0b1324] border border-slate-800/80">
-          <h3 className="text-xs font-semibold text-slate-200 mb-3">
-            Host Distribution
-          </h3>
-          {stats.total_hosts === 0 ? (
-            <div className="h-36 flex items-center justify-center text-xs text-slate-500">
-              No hosts in inventory yet.
-            </div>
-          ) : (
-            <div className="flex items-center justify-around">
-              <div className="relative h-32 w-32">
+        <div className="lg:col-span-7 p-5 rounded-xl bg-[#0b1324] border border-slate-800/80">
+          <div className="flex items-center gap-2 mb-3">
+            <h3 className="text-sm font-semibold text-white">Infrastructure Overview</h3>
+            <span className="text-[10px] text-emerald-400 flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" /> Live
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+            <div className="sm:col-span-5 flex items-center gap-4">
+              <div className="relative h-28 w-28 shrink-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie
-                      data={distData}
-                      dataKey="value"
-                      innerRadius={40}
-                      outerRadius={54}
-                      stroke="none"
-                    >
-                      {distData.map((entry, idx) => (
+                    <Pie data={healthData} dataKey="value" innerRadius={36} outerRadius={50} stroke="none">
+                      {healthData.map((entry, idx) => (
                         <Cell key={idx} fill={entry.color} />
                       ))}
                     </Pie>
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-lg font-bold text-white">{stats.total_hosts}</span>
-                  <span className="text-[10px] text-slate-400">Total Hosts</span>
+                  <span className="text-base font-bold text-white">{healthPct}%</span>
+                  <span className="text-[10px] text-emerald-400">Healthy</span>
                 </div>
               </div>
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-4">
-                  <span className="flex items-center gap-2 text-slate-300">
-                    <span className="h-2.5 w-2.5 rounded-full bg-blue-500" />
-                    Windows
-                  </span>
-                  <span className="text-white font-semibold">
-                    {stats.windows_hosts} ({winPct}%)
-                  </span>
+              <div className="space-y-1.5 text-xs">
+                <div className="flex items-center gap-2 text-slate-300">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" /> Online <strong className="text-white">{stats.online_hosts}</strong>
                 </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className="flex items-center gap-2 text-slate-300">
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                    Linux
-                  </span>
-                  <span className="text-white font-semibold">
-                    {stats.linux_hosts} ({linPct}%)
-                  </span>
+                <div className="flex items-center gap-2 text-slate-300">
+                  <span className="h-2 w-2 rounded-full bg-amber-400" /> Issues <strong className="text-white">{stats.offline_hosts}</strong>
+                </div>
+                <div className="flex items-center gap-2 text-slate-300">
+                  <span className="h-2 w-2 rounded-full bg-slate-500" /> Unknown <strong className="text-white">{stats.unknown_hosts}</strong>
                 </div>
               </div>
             </div>
-          )}
+
+            <div className="sm:col-span-7 h-32">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={trendData}>
+                  <XAxis dataKey="label" stroke="#64748b" fontSize={10} />
+                  <YAxis stroke="#64748b" fontSize={10} allowDecimals={false} />
+                  <Tooltip contentStyle={{ backgroundColor: "#0f172a", borderColor: "#1e293b", fontSize: "11px" }} />
+                  <Area type="monotone" dataKey="value" stroke="#10b981" fill="#10b981" fillOpacity={0.2} strokeWidth={2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
         </div>
 
-        <div className="lg:col-span-8 p-4 rounded-xl bg-[#0b1324] border border-slate-800/80">
+        <div className="lg:col-span-5 p-5 rounded-xl bg-[#0b1324] border border-slate-800/80">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs font-semibold text-slate-200">
-              Recent Jobs
-            </h3>
-            <button
-              onClick={() => onNavigate("jobs")}
-              className="text-[11px] text-blue-400 hover:text-blue-300"
-            >
+            <h3 className="text-sm font-semibold text-white">Recent Activity</h3>
+            <button onClick={() => onNavigate("jobs")} className="text-[11px] text-blue-400 hover:text-blue-300">
               View All →
             </button>
           </div>
           {stats.recent_jobs.length === 0 ? (
-            <div className="h-36 flex items-center justify-center text-xs text-slate-500">
-              No automation jobs executed yet.
+            <div className="h-28 flex items-center justify-center text-xs text-slate-500">
+              No recent automation activity recorded.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400">
-                    <th className="pb-2 font-medium">Job</th>
-                    <th className="pb-2 font-medium">Target</th>
-                    <th className="pb-2 font-medium">Status</th>
-                    <th className="pb-2 font-medium">Duration</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {stats.recent_jobs.map((job) => (
-                    <tr key={job.id} className="hover:bg-slate-800/30">
-                      <td className="py-2 font-medium text-slate-200">
-                        #{job.id} {job.job_name}
-                      </td>
-                      <td className="py-2 text-slate-400">
-                        {job.target_hosts || "all"}
-                      </td>
-                      <td className="py-2">
-                        <span className="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300">
-                          {job.status}
-                        </span>
-                      </td>
-                      <td className="py-2 text-slate-400">
-                        {job.execution_duration != null
-                          ? `${job.execution_duration.toFixed(1)}s`
-                          : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="space-y-2">
+              {stats.recent_jobs.slice(0, 4).map((job) => (
+                <div key={job.id} className="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/60 last:border-0">
+                  <div className="flex items-center gap-2 truncate">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${job.status === "failed" ? "bg-rose-400" : "bg-emerald-400"}`} />
+                    <span className="text-slate-200 truncate">{job.job_name}</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 shrink-0 ml-2">{job.status}</span>
+                </div>
+              ))}
             </div>
           )}
         </div>
       </div>
 
-      {/* Environment Overview Footer */}
-      <div className="p-3.5 rounded-xl bg-[#0b1324] border border-slate-800/80 flex flex-wrap items-center justify-between gap-4 text-xs">
-        <div className="flex flex-wrap items-center gap-6">
-          <span className="text-slate-400 font-semibold">Environment Overview</span>
-          <span className="flex items-center gap-1.5 text-slate-300">
-            <Terminal size={14} className="text-rose-400" /> Ansible Core 2.20
-          </span>
-          <span className="flex items-center gap-1.5 text-slate-300">
-            <Cpu size={14} className="text-amber-400" /> Python 3.14
-          </span>
-          <span className="flex items-center gap-1.5 text-slate-300">
-            <Database size={14} className="text-sky-400" /> SQLite
-          </span>
+      {/* Bottom Row: Smart Features + Promo Card */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-8 p-5 rounded-xl bg-[#0b1324] border border-slate-800/80">
+          <h3 className="text-sm font-semibold text-white mb-3">Smart Features</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {[
+              { label: "Auto Enrollment", sub: "(Win/Linux)", icon: ShieldCheck, nav: "onboarding" as NavSection },
+              { label: "AI Playbook", sub: "Generator", icon: Sparkles, nav: "ai" as NavSection },
+              { label: "Zabbix", sub: "Monitoring", icon: Activity, nav: "monitoring" as NavSection },
+              { label: "Scheduling", sub: "& Automation", icon: Calendar, nav: "schedules" as NavSection },
+              { label: "Reports", sub: "(CSV/PDF)", icon: FileText, nav: "reports" as NavSection },
+              { label: "Security", sub: "& RBAC", icon: Settings, nav: "users" as NavSection },
+            ].map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <button
+                  key={feat.label}
+                  onClick={() => onNavigate(feat.nav)}
+                  className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 hover:border-blue-500/40 flex flex-col items-center text-center gap-1.5 transition-colors"
+                >
+                  <Icon size={18} className="text-blue-400" />
+                  <div className="text-[11px] font-medium text-white leading-tight">{feat.label}</div>
+                  <div className="text-[10px] text-slate-400 leading-tight">{feat.sub}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-emerald-400">
-          <CheckCircle2 size={14} />
-          <span>All Services Running</span>
+
+        <div className="lg:col-span-4 p-5 rounded-xl bg-gradient-to-br from-blue-700/30 via-indigo-700/20 to-[#0b1324] border border-blue-500/30 flex items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="text-sm font-bold text-white">Smarter Operations with InfraCore</div>
+            <p className="text-[11px] text-slate-300">
+              Onboard hosts, get AI recommendations, and automate with confidence.
+            </p>
+            <button
+              onClick={() => onNavigate("onboarding")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+            >
+              Explore Features <ArrowRight size={13} />
+            </button>
+          </div>
+          <div className="p-3 rounded-2xl bg-blue-500/20 text-blue-300 shrink-0">
+            <Rocket size={34} />
+          </div>
         </div>
       </div>
     </div>

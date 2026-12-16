@@ -1,0 +1,84 @@
+import ipaddress
+import os
+import re
+import socket
+import subprocess
+from pathlib import Path
+from typing import Tuple
+
+from fastapi import HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.models.models import InventoryGroup, InventoryHost
+
+HOSTNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,253}$")
+SSH_KEY_DIR = Path(__file__).resolve().parents[2] / "data" / "ssh_keys"
+SSH_KEY_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def validate_host_input(hostname: str, ip_address: str) -> None:
+    if not HOSTNAME_RE.match(hostname.strip()):
+        raise HTTPException(status_code=400, detail="Invalid hostname format")
+    try:
+        ipaddress.ip_address(ip_address.strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid IP address format")
+
+
+def check_duplicate_host(db: Session, hostname: str, ip_address: str) -> None:
+    dup = (
+        db.query(InventoryHost)
+        .filter((InventoryHost.hostname == hostname) | (InventoryHost.ip_address == ip_address))
+        .first()
+    )
+    if dup:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Host '{dup.hostname}' ({dup.ip_address}) already exists in inventory",
+        )
+
+
+def test_tcp_connectivity(ip_address: str, port: int, timeout: float = 5.0) -> Tuple[bool, str]:
+    try:
+        with socket.create_connection((ip_address, port), timeout=timeout):
+            return True, f"TCP connection to {ip_address}:{port} succeeded"
+    except Exception as exc:
+        return False, f"TCP connection to {ip_address}:{port} failed: {exc}"
+
+
+def ensure_ed25519_keypair(key_name: str = "nexusops_ed25519") -> Path:
+    """Ensure an ED25519 keypair exists on the control node with 0600 permissions."""
+    priv_path = SSH_KEY_DIR / key_name
+    pub_path = SSH_KEY_DIR / f"{key_name}.pub"
+    if not priv_path.exists():
+        subprocess.run(
+            ["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(priv_path), "-C", "nexusops-control"],
+            check=True,
+            capture_output=True,
+        )
+        os.chmod(priv_path, 0o600)
+        os.chmod(pub_path, 0o644)
+    return pub_path
+
+
+def register_host_in_inventory(
+    db: Session,
+    hostname: str,
+    ip_address: str,
+    os_type: str,
+    os_version: str | None = None,
+) -> InventoryHost:
+    group_name = "Windows 11" if os_type == "windows" else "Linux Servers"
+    group = db.query(InventoryGroup).filter(InventoryGroup.name == group_name).first()
+    host = InventoryHost(
+        hostname=hostname,
+        ip_address=ip_address,
+        operating_system="Windows" if os_type == "windows" else "Linux",
+        os_version=os_version,
+        connection_type="winrm" if os_type == "windows" else "ssh",
+        status="online",
+        inventory_group_id=group.id if group else None,
+    )
+    db.add(host)
+    db.flush()
+    return host

@@ -4,6 +4,7 @@ from app.models.models import (
     AuditLog,
     BackupRecord,
     EncryptedSecret,
+    HostEnrollment,
     InstalledApplication,
     InventoryGroup,
     InventoryHost,
@@ -11,6 +12,7 @@ from app.models.models import (
     JobResult,
     MaintenanceWindow,
     Notification,
+    OllamaConfig,
     Playbook,
     RoleDefinition,
     Schedule,
@@ -20,6 +22,9 @@ from app.models.models import (
     SoftwareSource,
     User,
     UserSession,
+    ZabbixConfig,
+    ZabbixHostMapping,
+    ZabbixProblem,
 )
 
 __all__ = [

@@ -495,3 +495,83 @@ class BackupRecord(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ZabbixConfig(Base):
+    __tablename__ = "zabbix_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    server_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    encrypted_token: Mapped[str] = mapped_column(Text, nullable=False)
+    api_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    is_connected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    verify_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
+    last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ZabbixHostMapping(Base):
+    __tablename__ = "zabbix_host_mappings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    zabbix_host_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    zabbix_host_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    technical_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    availability: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")  # available, unavailable, unknown
+    inventory_host_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="SET NULL"), unique=True, nullable=True, index=True
+    )
+    last_synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ZabbixProblem(Base):
+    __tablename__ = "zabbix_problems"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    event_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    zabbix_host_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    problem_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    severity: Mapped[str] = mapped_column(String(32), nullable=False, default="warning")  # disaster, high, average, warning, info
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="problem")  # problem, resolved
+    acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    tags: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    remediation_job_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class HostEnrollment(Base):
+    __tablename__ = "host_enrollments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False)
+    os_type: Mapped[str] = mapped_column(String(32), nullable=False)  # windows, linux
+    username: Mapped[str] = mapped_column(String(128), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="validating", index=True)
+    step_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    inventory_host_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class OllamaConfig(Base):
+    __tablename__ = "ollama_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    endpoint_url: Mapped[str] = mapped_column(String(512), nullable=False, default="http://localhost:11434")
+    selected_model: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    is_connected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
