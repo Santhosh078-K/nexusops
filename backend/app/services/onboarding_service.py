@@ -161,9 +161,30 @@ def verify_winrm_auth(
     username: str,
     password: str,
     transport: str = "ntlm",
+    verify_tls: bool = True,
 ) -> Tuple[bool, str]:
-    """Verify WinRM authentication (not just TCP port) using ansible win_ping."""
+    """Verify WinRM authentication using a temporary 0600 extra-vars file (never CLI args)."""
+    import json
+    import tempfile
+
+    cert_mode = "validate" if verify_tls else "ignore"
+    tmp_path: Path | None = None
     try:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tmp:
+            os.chmod(tmp.name, 0o600)
+            json.dump(
+                {
+                    "ansible_connection": "winrm",
+                    "ansible_port": port,
+                    "ansible_winrm_transport": transport,
+                    "ansible_winrm_server_cert_validation": cert_mode,
+                    "ansible_user": username,
+                    "ansible_password": password,
+                },
+                tmp,
+            )
+            tmp_path = Path(tmp.name)
+
         res = subprocess.run(
             [
                 "ansible",
@@ -173,11 +194,7 @@ def verify_winrm_auth(
                 "-m",
                 "ansible.windows.win_ping",
                 "-e",
-                f"ansible_connection=winrm ansible_port={port} ansible_winrm_transport={transport} ansible_winrm_server_cert_validation=ignore",
-                "-u",
-                username,
-                "-e",
-                f"ansible_password={password}",
+                f"@{tmp_path}",
             ],
             capture_output=True,
             text=True,
@@ -190,3 +207,17 @@ def verify_winrm_auth(
         return False, "Ansible binary not found on control node"
     except Exception as exc:
         return False, f"WinRM verification error: {exc}"
+    finally:
+        if tmp_path and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def rotate_ssh_keypair(key_name: str = "nexusops_ed25519") -> Path:
+    """Rotate the control node ED25519 keypair safely with 0600 permissions."""
+    priv_path = SSH_KEY_DIR / key_name
+    pub_path = SSH_KEY_DIR / f"{key_name}.pub"
+    if priv_path.exists():
+        priv_path.unlink()
+    if pub_path.exists():
+        pub_path.unlink()
+    return ensure_ed25519_keypair(key_name)
