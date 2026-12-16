@@ -50,7 +50,9 @@ def test_windows_and_linux_onboarding_mocked(client: TestClient):
     finally:
         db.close()
 
-    with patch("app.api.onboarding_ai.test_tcp_connectivity", return_value=(True, "OK")):
+    with patch("app.api.onboarding_ai.test_tcp_connectivity", return_value=(True, "OK")), \
+         patch("app.api.onboarding_ai.verify_winrm_auth", return_value=(True, "WinRM OK")), \
+         patch("app.api.onboarding_ai.verify_ssh_and_install_key", return_value=(True, "SSH key OK")):
         w_res = client.post(
             "/api/onboarding/windows",
             headers=headers,

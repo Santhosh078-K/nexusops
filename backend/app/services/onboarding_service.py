@@ -82,3 +82,111 @@ def register_host_in_inventory(
     db.add(host)
     db.flush()
     return host
+
+
+def verify_ssh_and_install_key(
+    ip_address: str,
+    port: int,
+    username: str,
+    password: str,
+    key_name: str = "nexusops_ed25519",
+) -> Tuple[bool, str]:
+    """Authenticate via SSH password, append ED25519 public key to authorized_keys, and verify key auth."""
+    pub_path = ensure_ed25519_keypair(key_name)
+    priv_path = SSH_KEY_DIR / key_name
+    pub_key = pub_path.read_text(encoding="utf-8").strip()
+
+    # Use sshpass + ssh with StrictHostKeyChecking=accept-new (never silent bypass of changed keys)
+    install_cmd = (
+        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && "
+        f"grep -qxF '{pub_key}' ~/.ssh/authorized_keys 2>/dev/null || "
+        f"echo '{pub_key}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+    )
+    try:
+        res = subprocess.run(
+            [
+                "sshpass",
+                "-e",
+                "ssh",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-o",
+                "ConnectTimeout=8",
+                "-p",
+                str(port),
+                f"{username}@{ip_address}",
+                install_cmd,
+            ],
+            env={**os.environ, "SSHPASS": password},
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if res.returncode != 0:
+            return False, f"SSH password authentication or key installation failed (rc={res.returncode})"
+
+        # Verify key-based authentication works without password
+        verify = subprocess.run(
+            [
+                "ssh",
+                "-i",
+                str(priv_path),
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-o",
+                "ConnectTimeout=8",
+                "-p",
+                str(port),
+                f"{username}@{ip_address}",
+                "echo nexusops_ssh_ok",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if verify.returncode != 0 or "nexusops_ssh_ok" not in verify.stdout:
+            return False, "SSH key-based authentication verification failed"
+        return True, "SSH key installed and key-based authentication verified"
+    except FileNotFoundError as exc:
+        return False, f"Required SSH client tool missing on control node: {exc.filename}"
+    except Exception as exc:
+        return False, f"SSH onboarding error: {exc}"
+
+
+def verify_winrm_auth(
+    ip_address: str,
+    port: int,
+    username: str,
+    password: str,
+    transport: str = "ntlm",
+) -> Tuple[bool, str]:
+    """Verify WinRM authentication (not just TCP port) using ansible win_ping."""
+    try:
+        res = subprocess.run(
+            [
+                "ansible",
+                ip_address,
+                "-i",
+                f"{ip_address},",
+                "-m",
+                "ansible.windows.win_ping",
+                "-e",
+                f"ansible_connection=winrm ansible_port={port} ansible_winrm_transport={transport} ansible_winrm_server_cert_validation=ignore",
+                "-u",
+                username,
+                "-e",
+                f"ansible_password={password}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if res.returncode == 0:
+            return True, "WinRM authentication and win_ping verified"
+        return False, f"WinRM authentication failed (rc={res.returncode})"
+    except FileNotFoundError:
+        return False, "Ansible binary not found on control node"
+    except Exception as exc:
+        return False, f"WinRM verification error: {exc}"

@@ -40,3 +40,6 @@ frontend/.vite/
 .idea/
 .DS_Store
 Thumbs.db
+backend/data/ssh_keys/
+backend/data/backups/
+backend/data/software_repo/

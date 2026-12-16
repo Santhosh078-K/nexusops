@@ -19,6 +19,8 @@ from app.services.onboarding_service import (
     register_host_in_inventory,
     test_tcp_connectivity,
     validate_host_input,
+    verify_ssh_and_install_key,
+    verify_winrm_auth,
 )
 from app.services.software_service import redact_secrets
 
@@ -80,10 +82,21 @@ def enroll_windows_host(
         db.commit()
         return {"id": enr.id, "status": enr.status, "error_message": enr.error_message}
 
+    auth_ok, auth_msg = verify_winrm_auth(
+        payload.ip_address, payload.port, payload.username, payload.password, payload.transport
+    )
+    if not auth_ok:
+        enr.status = "failed"
+        enr.step_detail = "TCP port reachable, but WinRM authentication failed"
+        enr.error_message = auth_msg
+        _audit(db, admin.id, "WINDOWS_ENROLL_AUTH_FAILED", payload.hostname, auth_msg)
+        db.commit()
+        return {"id": enr.id, "status": enr.status, "error_message": enr.error_message}
+
     inv_host = register_host_in_inventory(db, payload.hostname, payload.ip_address, "windows")
     enr.inventory_host_id = inv_host.id
     enr.status = "completed"
-    enr.step_detail = "WinRM verified and host added to inventory"
+    enr.step_detail = auth_msg
     _audit(db, admin.id, "WINDOWS_ENROLL_COMPLETED", payload.hostname, f"ip={payload.ip_address}")
     db.commit()
     return {"id": enr.id, "status": enr.status, "inventory_host_id": inv_host.id}
@@ -119,11 +132,21 @@ def enroll_linux_host(
         db.commit()
         return {"id": enr.id, "status": enr.status, "error_message": enr.error_message}
 
-    ensure_ed25519_keypair()
+    auth_ok, auth_msg = verify_ssh_and_install_key(
+        payload.ip_address, payload.port, payload.username, payload.password
+    )
+    if not auth_ok:
+        enr.status = "failed"
+        enr.step_detail = "TCP port reachable, but SSH authentication/key verification failed"
+        enr.error_message = auth_msg
+        _audit(db, admin.id, "LINUX_ENROLL_AUTH_FAILED", payload.hostname, auth_msg)
+        db.commit()
+        return {"id": enr.id, "status": enr.status, "error_message": enr.error_message}
+
     inv_host = register_host_in_inventory(db, payload.hostname, payload.ip_address, "linux")
     enr.inventory_host_id = inv_host.id
     enr.status = "completed"
-    enr.step_detail = "ED25519 key prepared, SSH verified, and host added to inventory"
+    enr.step_detail = auth_msg
     _audit(db, admin.id, "LINUX_ENROLL_COMPLETED", payload.hostname, f"ip={payload.ip_address}")
     db.commit()
     return {"id": enr.id, "status": enr.status, "inventory_host_id": inv_host.id}
