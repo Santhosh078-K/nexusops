@@ -3,6 +3,9 @@ services:
     image: guacamole/guacd:1.5.5
     container_name: nexusops-guacd
     restart: unless-stopped
+    volumes:
+      # Optional persistent drive mapping for RDP file transfer (/drive/user-<id>)
+      - ./guacamole/drive:/drive
     networks:
       - nexusops_rdp_net
     healthcheck:
@@ -23,10 +26,19 @@ services:
     environment:
       GUACD_HOSTNAME: guacd
       GUACD_PORT: "4822"
+      # Explicit GUACAMOLE_HOME containing extensions/guacamole-auth-json-1.5.5.jar
+      # and guacamole.properties (see ./guacamole/README.md).
+      GUACAMOLE_HOME: /etc/guacamole
+      EXTENSION_PRIORITY: json
       # REQUIRED: 32 hex chars (128-bit key). Generate with: openssl rand -hex 16
       JSON_SECRET_KEY: ${GUACAMOLE_JSON_SECRET_KEY:?GUACAMOLE_JSON_SECRET_KEY must be set to a 32-hex-char secret}
-      # Optional: restrict client session timeout (minutes)
       API_SESSION_TIMEOUT: ${GUACAMOLE_SESSION_TIMEOUT_MINUTES:-60}
+    volumes:
+      # Explicitly supply guacamole-auth-json-1.5.5.jar inside ./guacamole/extensions/
+      # Do NOT assume JSON_SECRET_KEY alone installs the extension.
+      - ./guacamole/extensions:/etc/guacamole/extensions:ro
+      # Mount guacamole.properties (copied from ./guacamole/guacamole.properties.example)
+      - ./guacamole/guacamole.properties:/etc/guacamole/guacamole.properties:ro
     # Bind to loopback by default; place behind Nginx TLS reverse proxy for LAN access.
     # Default port 8088 avoids conflict with Zabbix Web on 8085 and Portainer on 8000/9443.
     ports:
@@ -34,7 +46,11 @@ services:
     networks:
       - nexusops_rdp_net
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/guacamole/ >/dev/null || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "test -f /etc/guacamole/extensions/guacamole-auth-json-1.5.5.jar && curl -fsS http://127.0.0.1:8080/guacamole/ >/dev/null || exit 1",
+        ]
       interval: 20s
       timeout: 5s
       retries: 5

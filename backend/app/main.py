@@ -17,23 +17,27 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         init_db(db)
+        from app.services.terminal_service import recover_stale_remote_access_state
         from app.workers.connectivity_worker import recover_stale_jobs
         from app.workers.playbook_worker import recover_stale_playbook_jobs
 
         recover_stale_jobs(db)
         recover_stale_playbook_jobs(db)
+        recover_stale_remote_access_state(db)
     finally:
         db.close()
     try:
         yield
     finally:
+        from app.services.guacamole_service import clear_active_rdp_tokens
         from app.services.terminal_service import (
             close_all_active_connections,
-            close_all_active_tunnels,
+            close_all_active_tunnels_async,
         )
 
-        close_all_active_tunnels()
+        await close_all_active_tunnels_async()
         close_all_active_connections()
+        clear_active_rdp_tokens()
 
 
 app = FastAPI(

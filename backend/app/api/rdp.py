@@ -19,8 +19,10 @@ from app.services.enterprise_service import (
 )
 from app.services.guacamole_service import (
     GuacamoleError,
+    check_guacamole_health,
     create_guacamole_rdp_session,
     is_guacamole_configured,
+    revoke_guacamole_token,
 )
 from app.services.onboarding_service import test_tcp_connectivity
 from app.services.software_service import redact_secrets
@@ -155,6 +157,12 @@ def get_rdp_gateway_status(_: User = Depends(require_admin)):
         "tls_verification_enabled": settings.GUACAMOLE_VERIFY_TLS,
         "token_ttl_seconds": settings.GUACAMOLE_TOKEN_TTL_SECONDS,
     }
+
+
+@router.get("/gateway/health")
+async def get_rdp_gateway_health(_: User = Depends(require_admin)):
+    """Actively probe Guacamole web endpoint and /api/tokens availability."""
+    return await check_guacamole_health()
 
 
 @router.get("/hosts")
@@ -414,11 +422,17 @@ def test_rdp_connectivity(
     host = _require_windows_host(db, prof.host_id)
 
     ok, msg = test_tcp_connectivity(host.ip_address, prof.rdp_port)
-    _audit(db, admin.id, "RDP_CONNECTIVITY_TEST", prof.name, msg)
+    _audit(db, admin.id, "RDP_CONNECTIVITY_TEST", prof.name, f"tcp_only: {msg}")
     db.commit()
     if not ok:
-        raise HTTPException(status_code=502, detail=msg)
-    return {"reachable": True, "message": f"TCP port {prof.rdp_port} reachable ({msg}). RDP auth not tested."}
+        raise HTTPException(status_code=502, detail=f"TCP port {prof.rdp_port} unreachable: {msg}")
+    return {
+        "reachable": True,
+        "tcp_reachable": True,
+        "rdp_auth_verified": False,
+        "check_level": "tcp_only",
+        "message": f"TCP port {prof.rdp_port} reachable ({msg}). Note: this does NOT verify Guacamole or RDP authentication.",
+    }
 
 
 @router.post("/profiles/{profile_id}/connect")
@@ -471,6 +485,7 @@ async def connect_rdp_profile(
             username=admin.username,
             connection_name=conn_name,
             parameters=params,
+            session_uuid=session_uuid,
         )
     except GuacamoleError as exc:
         failed_sess = RdpSession(
@@ -587,7 +602,7 @@ def list_rdp_sessions(
 
 
 @router.post("/sessions/{session_uuid}/close")
-def close_rdp_session(
+async def close_rdp_session(
     session_uuid: str,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
@@ -598,10 +613,21 @@ def close_rdp_session(
     if sess.user_id is not None and sess.user_id != admin.id:
         raise HTTPException(status_code=403, detail="Not authorized to close this RDP session")
 
+    token_revoked = await revoke_guacamole_token(session_uuid)
     if sess.status == "active":
         sess.status = "closed"
         sess.ended_at = datetime.now(timezone.utc)
         sess.close_reason = "Closed by administrator"
-        _audit(db, admin.id, "RDP_SESSION_CLOSED", session_uuid, "Closed by administrator")
+        _audit(
+            db,
+            admin.id,
+            "RDP_SESSION_CLOSED",
+            session_uuid,
+            f"Closed by administrator (token_revoked={token_revoked})",
+        )
         db.commit()
-    return {"session_uuid": sess.session_uuid, "status": sess.status}
+    return {
+        "session_uuid": sess.session_uuid,
+        "status": sess.status,
+        "token_revoked": token_revoked,
+    }

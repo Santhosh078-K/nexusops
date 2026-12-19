@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import json
 import os
 import posixpath
@@ -21,7 +22,7 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
-from fastapi.responses import Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -47,14 +48,17 @@ from app.services.terminal_service import (
     PROTECTED_DELETE_PATHS,
     PinnedHostKeyClient,
     build_ssh_auth_kwargs,
+    classify_ssh_error,
     consume_ws_ticket_db,
     enforce_session_limit,
     fetch_ssh_fingerprint,
     get_active_tunnels,
     issue_ws_ticket_db,
+    parse_resize_message,
     register_active_connection,
     register_active_tunnel,
-    stop_active_tunnel,
+    sanitize_sftp_filename,
+    stop_active_tunnel_async,
     unregister_active_connection,
     validate_remote_path,
     validate_tunnel_config,
@@ -180,6 +184,35 @@ class CreateSessionIn(BaseModel):
     ssh_username: str = Field(..., min_length=1, max_length=128)
     ssh_port: int = Field(default=22, ge=1, le=65535)
     profile_id: Optional[int] = None
+
+
+@router.get("/api/terminal/health")
+def get_remote_access_health(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    total_linux = db.query(InventoryHost).filter(InventoryHost.connection_type == "ssh").count()
+    verified_linux = (
+        db.query(SshHostFingerprint)
+        .join(InventoryHost, InventoryHost.id == SshHostFingerprint.host_id)
+        .filter(InventoryHost.connection_type == "ssh")
+        .count()
+    )
+    active_terminals = (
+        db.query(RemoteTerminalSession)
+        .filter(
+            RemoteTerminalSession.user_id == admin.id,
+            RemoteTerminalSession.status.in_(["pending", "active"]),
+        )
+        .count()
+    )
+    active_tunnels = sum(
+        1 for t in get_active_tunnels().values() if t.get("owner_id") == admin.id
+    )
+    return {
+        "status": "ok",
+        "total_linux_hosts": total_linux,
+        "verified_linux_hosts": verified_linux,
+        "active_terminals": active_terminals,
+        "active_tunnels": active_tunnels,
+    }
 
 
 @router.get("/api/terminal/hosts")
@@ -372,11 +405,20 @@ def close_terminal_session(
 
 
 @router.websocket("/ws/terminal/{session_uuid}")
-async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: str = ""):
+async def terminal_websocket(
+    websocket: WebSocket,
+    session_uuid: str,
+    ticket: str = "",
+    cols: int = 120,
+    rows: int = 32,
+):
     origin = websocket.headers.get("origin")
     if not origin or origin not in settings.cors_origins_list:
         await websocket.close(code=1008)
         return
+
+    init_cols = max(20, min(400, int(cols)))
+    init_rows = max(5, min(200, int(rows)))
 
     db = SessionLocal()
     conn: Optional[asyncssh.SSHClientConnection] = None
@@ -408,6 +450,7 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             port=sess.ssh_port,
             username=sess.ssh_username,
             client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=15,
             **auth_kwargs,
         )
         register_active_connection(session_uuid, conn)
@@ -416,7 +459,10 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
         _audit(db, user_id, "TERMINAL_CONNECTED", host.hostname, f"session={session_uuid}")
         db.commit()
 
-        process = await conn.create_process(term_type="xterm-256color", term_size=(120, 32))
+        process = await conn.create_process(
+            term_type="xterm-256color",
+            term_size=(init_cols, init_rows),
+        )
         await websocket.send_text(
             f"\r\n[NexusOps] Connected to {host.hostname} ({host.ip_address}:{sess.ssh_port}) as {sess.ssh_username}.\r\n"
         )
@@ -438,17 +484,19 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             try:
                 while True:
                     msg = await asyncio.wait_for(websocket.receive_text(), timeout=IDLE_TIMEOUT_SECONDS)
-                    if msg.startswith("{") and '"resize"' in msg:
+                    dims = parse_resize_message(msg)
+                    if dims is not None:
                         try:
-                            parsed = json.loads(msg)
-                            if "resize" in parsed:
-                                cols = max(20, min(400, int(parsed["resize"].get("cols", 120))))
-                                rows = max(5, min(200, int(parsed["resize"].get("rows", 32))))
-                                process.change_terminal_size(cols, rows)
-                                continue
-                        except Exception:
-                            pass
-                    process.stdin.write(msg)
+                            process.change_terminal_size(dims[0], dims[1])
+                        except (BrokenPipeError, OSError):
+                            close_reason = "SSH channel closed during resize"
+                            break
+                        continue
+                    try:
+                        process.stdin.write(msg)
+                    except (BrokenPipeError, OSError):
+                        close_reason = "Remote host closed input stream"
+                        break
             except asyncio.TimeoutError:
                 final_status = "timeout"
                 close_reason = "Idle timeout"
@@ -510,11 +558,29 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             await websocket.send_text(f"\r\n[NexusOps Security] {exc.detail}\r\n")
         except Exception:
             pass
+    except asyncssh.HostKeyNotVerifiable:
+        final_status = "failed"
+        close_reason = "SSH host key verification failed"
+        try:
+            await websocket.send_text(
+                "\r\n[NexusOps Security] SSH host key verification failed (key mismatch or changed).\r\n"
+            )
+        except Exception:
+            pass
+    except asyncssh.PermissionDenied:
+        final_status = "failed"
+        close_reason = "SSH authentication failed"
+        try:
+            await websocket.send_text(
+                "\r\n[NexusOps] SSH authentication failed. Verify username and saved credentials.\r\n"
+            )
+        except Exception:
+            pass
     except Exception:
         final_status = "failed"
-        close_reason = "SSH authentication or connection failed"
+        close_reason = "SSH connection failed"
         try:
-            await websocket.send_text("\r\n[NexusOps] SSH authentication or connection failed.\r\n")
+            await websocket.send_text("\r\n[NexusOps] SSH connection failed.\r\n")
         except Exception:
             pass
     finally:
@@ -968,8 +1034,11 @@ async def sftp_list_directory(
                 _audit(db, admin.id, "SFTP_LIST", host.hostname, f"path={safe_path}")
                 db.commit()
                 return {"path": safe_path, "items": items}
-    except Exception:
-        raise HTTPException(status_code=502, detail="SFTP connection or directory listing failed")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        code, detail = classify_ssh_error(exc, "SFTP list")
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.post("/api/terminal/sftp/{host_id}/mkdir")
@@ -998,10 +1067,13 @@ async def sftp_mkdir(
                 _audit(db, admin.id, "SFTP_MKDIR", host.hostname, f"path={safe_path}")
                 db.commit()
                 return {"status": "created", "path": safe_path}
+    except HTTPException:
+        raise
     except Exception as exc:
-        _log_sftp(db, host.id, admin.id, payload.profile_id, "mkdir", safe_path, 0, "failed", str(exc))
+        code, detail = classify_ssh_error(exc, "SFTP mkdir")
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "mkdir", safe_path, 0, "failed", detail)
         db.commit()
-        raise HTTPException(status_code=502, detail="SFTP mkdir failed")
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.post("/api/terminal/sftp/{host_id}/rename")
@@ -1031,10 +1103,13 @@ async def sftp_rename(
                 _audit(db, admin.id, "SFTP_RENAME", host.hostname, f"{old_p} -> {new_p}")
                 db.commit()
                 return {"status": "renamed", "old_path": old_p, "new_path": new_p}
+    except HTTPException:
+        raise
     except Exception as exc:
-        _log_sftp(db, host.id, admin.id, payload.profile_id, "rename", old_p, 0, "failed", str(exc))
+        code, detail = classify_ssh_error(exc, "SFTP rename")
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "rename", old_p, 0, "failed", detail)
         db.commit()
-        raise HTTPException(status_code=502, detail="SFTP rename failed")
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.post("/api/terminal/sftp/{host_id}/chmod")
@@ -1063,10 +1138,13 @@ async def sftp_chmod(
                 _audit(db, admin.id, "SFTP_CHMOD", host.hostname, f"{safe_p} mode={oct(payload.mode)}")
                 db.commit()
                 return {"status": "updated", "path": safe_p, "mode": oct(payload.mode)}
+    except HTTPException:
+        raise
     except Exception as exc:
-        _log_sftp(db, host.id, admin.id, payload.profile_id, "chmod", safe_p, 0, "failed", str(exc))
+        code, detail = classify_ssh_error(exc, "SFTP chmod")
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "chmod", safe_p, 0, "failed", detail)
         db.commit()
-        raise HTTPException(status_code=502, detail="SFTP chmod failed")
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.post("/api/terminal/sftp/{host_id}/delete")
@@ -1103,10 +1181,13 @@ async def sftp_delete(
                 _audit(db, admin.id, "SFTP_DELETE", host.hostname, f"path={safe_p}")
                 db.commit()
                 return {"status": "deleted", "path": safe_p}
+    except HTTPException:
+        raise
     except Exception as exc:
-        _log_sftp(db, host.id, admin.id, payload.profile_id, "delete", safe_p, 0, "failed", str(exc))
+        code, detail = classify_ssh_error(exc, "SFTP delete")
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "delete", safe_p, 0, "failed", detail)
         db.commit()
-        raise HTTPException(status_code=502, detail="SFTP delete failed")
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.post("/api/terminal/sftp/{host_id}/upload")
@@ -1125,6 +1206,7 @@ async def sftp_upload(
         db, host_id, profile_id, ssh_username, ssh_port, admin
     )
     total_bytes = 0
+    wrote_file = False
     try:
         async with asyncssh.connect(
             host.ip_address,
@@ -1135,18 +1217,27 @@ async def sftp_upload(
             **auth_kwargs,
         ) as conn:
             async with conn.start_sftp_client() as sftp:
-                async with sftp.open(safe_p, "wb") as rf:
-                    while True:
-                        chunk = await file.read(1024 * 1024)
-                        if not chunk:
-                            break
-                        total_bytes += len(chunk)
-                        if total_bytes > settings.SFTP_MAX_UPLOAD_BYTES:
-                            raise HTTPException(
-                                status_code=413,
-                                detail=f"Upload exceeds limit ({settings.SFTP_MAX_UPLOAD_BYTES} bytes)",
-                            )
-                        await rf.write(chunk)
+                try:
+                    async with sftp.open(safe_p, "wb") as rf:
+                        wrote_file = True
+                        while True:
+                            chunk = await file.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            total_bytes += len(chunk)
+                            if total_bytes > settings.SFTP_MAX_UPLOAD_BYTES:
+                                raise HTTPException(
+                                    status_code=413,
+                                    detail=f"Upload exceeds limit ({settings.SFTP_MAX_UPLOAD_BYTES} bytes)",
+                                )
+                            await rf.write(chunk)
+                except Exception:
+                    if wrote_file:
+                        try:
+                            await sftp.remove(safe_p)
+                        except Exception:
+                            pass
+                    raise
                 _log_sftp(db, host.id, admin.id, profile_id, "upload", safe_p, total_bytes, "success")
                 _audit(db, admin.id, "SFTP_UPLOAD", host.hostname, f"path={safe_p}, bytes={total_bytes}")
                 db.commit()
@@ -1156,9 +1247,10 @@ async def sftp_upload(
         db.commit()
         raise
     except Exception as exc:
-        _log_sftp(db, host.id, admin.id, profile_id, "upload", safe_p, total_bytes, "failed", str(exc))
+        code, detail = classify_ssh_error(exc, "SFTP upload")
+        _log_sftp(db, host.id, admin.id, profile_id, "upload", safe_p, total_bytes, "failed", detail)
         db.commit()
-        raise HTTPException(status_code=502, detail="SFTP upload failed")
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.get("/api/terminal/sftp/{host_id}/download")
@@ -1175,39 +1267,107 @@ async def sftp_download(
     host, fp, user, port, auth_kwargs = _resolve_connect_target(
         db, host_id, profile_id, ssh_username, ssh_port, admin
     )
+    host_ip = host.ip_address
+    host_id_val = host.id
+    hostname_val = host.hostname
+    fp_val = fp.fingerprint_sha256
+    admin_id_val = admin.id
+
+    # Open SSH/SFTP and validate file size before returning headers so errors return real HTTP codes
+    conn: Optional[asyncssh.SSHClientConnection] = None
     try:
-        async with asyncssh.connect(
-            host.ip_address,
+        conn = await asyncssh.connect(
+            host_ip,
             port=port,
             username=user,
-            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            client_factory=lambda: PinnedHostKeyClient(fp_val),
             login_timeout=10,
             **auth_kwargs,
-        ) as conn:
-            async with conn.start_sftp_client() as sftp:
-                attrs = await sftp.stat(safe_p)
-                if (attrs.size or 0) > settings.SFTP_MAX_UPLOAD_BYTES:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=f"Download exceeds limit ({settings.SFTP_MAX_UPLOAD_BYTES} bytes)",
-                    )
-                async with sftp.open(safe_p, "rb") as rf:
-                    content = await rf.read()
-                _log_sftp(db, host.id, admin.id, profile_id, "download", safe_p, len(content), "success")
-                _audit(db, admin.id, "SFTP_DOWNLOAD", host.hostname, f"path={safe_p}, bytes={len(content)}")
-                db.commit()
-                fname = Path(safe_p).name or "download.bin"
-                return Response(
-                    content=content,
-                    media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'},
-                )
+        )
+        sftp = await conn.start_sftp_client()
+        attrs = await sftp.stat(safe_p)
+        if attrs.type == asyncssh.FILEXFER_TYPE_DIRECTORY:
+            sftp.exit()
+            conn.close()
+            raise HTTPException(status_code=400, detail="Cannot download a directory.")
+        file_size = int(attrs.size or 0)
+        if file_size > settings.SFTP_MAX_UPLOAD_BYTES:
+            sftp.exit()
+            conn.close()
+            raise HTTPException(
+                status_code=413,
+                detail=f"Download exceeds limit ({settings.SFTP_MAX_UPLOAD_BYTES} bytes)",
+            )
     except HTTPException:
         raise
     except Exception as exc:
-        _log_sftp(db, host.id, admin.id, profile_id, "download", safe_p, 0, "failed", str(exc))
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        code, detail = classify_ssh_error(exc, "SFTP download")
+        _log_sftp(db, host_id_val, admin_id_val, profile_id, "download", safe_p, 0, "failed", detail)
         db.commit()
-        raise HTTPException(status_code=502, detail="SFTP download failed")
+        raise HTTPException(status_code=code, detail=detail)
+
+    fname = sanitize_sftp_filename(Path(safe_p).name)
+
+    async def _stream_file():
+        sent = 0
+        ok = False
+        err_msg: Optional[str] = None
+        try:
+            async with sftp.open(safe_p, "rb") as rf:
+                while True:
+                    chunk = await rf.read(256 * 1024)
+                    if not chunk:
+                        break
+                    sent += len(chunk)
+                    yield chunk
+            ok = True
+        except Exception as exc:
+            _, err_msg = classify_ssh_error(exc, "SFTP download")
+        finally:
+            try:
+                sftp.exit()
+            except Exception:
+                pass
+            try:
+                conn.close()
+            except Exception:
+                pass
+            log_db = SessionLocal()
+            try:
+                _log_sftp(
+                    log_db,
+                    host_id_val,
+                    admin_id_val,
+                    profile_id,
+                    "download",
+                    safe_p,
+                    sent,
+                    "success" if ok else "failed",
+                    err_msg,
+                )
+                if ok:
+                    _audit(
+                        log_db,
+                        admin_id_val,
+                        "SFTP_DOWNLOAD",
+                        hostname_val,
+                        f"path={safe_p}, bytes={sent}",
+                    )
+                log_db.commit()
+            finally:
+                log_db.close()
+
+    headers = {
+        "Content-Disposition": f'attachment; filename="{fname}"',
+        "Content-Length": str(file_size),
+        "X-Content-Type-Options": "nosniff",
+    }
+    return StreamingResponse(_stream_file(), media_type="application/octet-stream", headers=headers)
 
 
 # ---------------------------------------------------------------------------
@@ -1399,8 +1559,62 @@ def create_tunnel_profile(
     return _serialize_tunnel_profile(tp, {host.id: host})
 
 
+@router.put("/api/terminal/tunnels/profiles/{tunnel_profile_id}")
+def update_tunnel_profile(
+    tunnel_profile_id: int,
+    payload: TunnelProfileIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    tp = db.query(SshTunnelProfile).filter(SshTunnelProfile.id == tunnel_profile_id).first()
+    if not tp:
+        raise HTTPException(status_code=404, detail="Tunnel profile not found")
+    if tp.created_by is not None and tp.created_by != admin.id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this tunnel profile")
+    if tp.active_tunnel_id and tp.active_tunnel_id in get_active_tunnels():
+        raise HTTPException(status_code=409, detail="Stop the active tunnel before editing it.")
+
+    validate_tunnel_config(
+        payload.tunnel_type,
+        payload.bind_address,
+        payload.listen_port,
+        payload.target_host,
+        payload.target_port,
+    )
+    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
+    if not host or host.connection_type != "ssh":
+        raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
+    if payload.profile_id is not None:
+        prof = _get_owned_profile(db, payload.profile_id, admin)
+        if prof.host_id != payload.host_id:
+            raise HTTPException(status_code=400, detail="profile_id does not match host_id")
+    dup = (
+        db.query(SshTunnelProfile)
+        .filter(SshTunnelProfile.name == payload.name, SshTunnelProfile.id != tunnel_profile_id)
+        .first()
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail="Tunnel profile name already exists")
+
+    tp.name = payload.name
+    tp.host_id = payload.host_id
+    tp.profile_id = payload.profile_id
+    tp.ssh_username = payload.ssh_username
+    tp.ssh_port = payload.ssh_port
+    tp.tunnel_type = payload.tunnel_type
+    tp.bind_address = payload.bind_address
+    tp.listen_port = payload.listen_port
+    tp.target_host = None if payload.tunnel_type == "dynamic" else payload.target_host
+    tp.target_port = None if payload.tunnel_type == "dynamic" else payload.target_port
+    tp.last_error = None
+    _audit(db, admin.id, "SSH_TUNNEL_PROFILE_UPDATED", tp.name, f"type={tp.tunnel_type}, listen={tp.listen_port}")
+    db.commit()
+    db.refresh(tp)
+    return _serialize_tunnel_profile(tp, {host.id: host})
+
+
 @router.delete("/api/terminal/tunnels/profiles/{tunnel_profile_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_tunnel_profile(
+async def delete_tunnel_profile(
     tunnel_profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
@@ -1411,7 +1625,7 @@ def delete_tunnel_profile(
     if tp.created_by is not None and tp.created_by != admin.id:
         raise HTTPException(status_code=403, detail="Not authorized to delete this tunnel profile")
     if tp.active_tunnel_id:
-        stop_active_tunnel(tp.active_tunnel_id)
+        await stop_active_tunnel_async(tp.active_tunnel_id)
     _audit(db, admin.id, "SSH_TUNNEL_PROFILE_DELETED", tp.name, f"id={tp.id}")
     db.delete(tp)
     db.commit()
@@ -1432,6 +1646,20 @@ async def start_tunnel_profile(
         raise HTTPException(status_code=409, detail="Tunnel profile is already running")
 
     validate_tunnel_config(tp.tunnel_type, tp.bind_address, tp.listen_port, tp.target_host, tp.target_port)
+
+    # Check in-memory port conflict for local/dynamic tunnels before opening SSH
+    if tp.tunnel_type in {"local", "dynamic"}:
+        for active in get_active_tunnels().values():
+            if (
+                active.get("tunnel_type") in {"local", "dynamic"}
+                and active.get("bind_address") == tp.bind_address
+                and active.get("listen_port") == tp.listen_port
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Listen port {tp.listen_port} is already used by an active tunnel on {tp.bind_address}.",
+                )
+
     host, fp, user, port, auth_kwargs = _resolve_connect_target(
         db, tp.host_id, tp.profile_id, tp.ssh_username, tp.ssh_port, admin
     )
@@ -1457,17 +1685,30 @@ async def start_tunnel_profile(
         _audit(db, admin.id, "SSH_TUNNEL_STARTED", host.hostname, f"profile={tp.name}, id={tid}, type={tp.tunnel_type}")
         db.commit()
         return {"tunnel_id": tid, "profile_id": tp.id, "status": "active", "listen_port": actual_port}
-    except Exception:
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            msg = f"Listen port {tp.listen_port} is already in use on {tp.bind_address}."
+            code = status.HTTP_409_CONFLICT
+        else:
+            code, msg = classify_ssh_error(exc, "SSH tunnel")
         tp.status = "failed"
         tp.active_tunnel_id = None
-        tp.last_error = "Failed to start SSH tunnel"
-        _audit(db, admin.id, "SSH_TUNNEL_FAILED", host.hostname, f"profile={tp.name}")
+        tp.last_error = msg
+        _audit(db, admin.id, "SSH_TUNNEL_FAILED", host.hostname, f"profile={tp.name} err={msg}")
         db.commit()
-        raise HTTPException(status_code=502, detail="Failed to start SSH tunnel")
+        raise HTTPException(status_code=code, detail=msg)
+    except Exception as exc:
+        code, msg = classify_ssh_error(exc, "SSH tunnel")
+        tp.status = "failed"
+        tp.active_tunnel_id = None
+        tp.last_error = msg
+        _audit(db, admin.id, "SSH_TUNNEL_FAILED", host.hostname, f"profile={tp.name} err={msg}")
+        db.commit()
+        raise HTTPException(status_code=code, detail=msg)
 
 
 @router.post("/api/terminal/tunnels/profiles/{tunnel_profile_id}/stop")
-def stop_tunnel_profile(
+async def stop_tunnel_profile(
     tunnel_profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
@@ -1478,7 +1719,7 @@ def stop_tunnel_profile(
     if tp.created_by is not None and tp.created_by != admin.id:
         raise HTTPException(status_code=403, detail="Not authorized to stop this tunnel profile")
     if tp.active_tunnel_id:
-        stop_active_tunnel(tp.active_tunnel_id)
+        await stop_active_tunnel_async(tp.active_tunnel_id)
     tp.status = "stopped"
     tp.active_tunnel_id = None
     _audit(db, admin.id, "SSH_TUNNEL_STOPPED", tp.name, "Stopped by administrator")
@@ -1538,12 +1779,21 @@ async def start_ssh_tunnel(
         _audit(db, admin.id, "SSH_TUNNEL_STARTED", host.hostname, f"id={tid}, type={payload.tunnel_type}")
         db.commit()
         return {"tunnel_id": tid, "status": "active", "listen_port": actual_port}
-    except Exception:
-        raise HTTPException(status_code=502, detail="Failed to start SSH tunnel")
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Listen port {payload.listen_port} is already in use on {payload.bind_address}.",
+            )
+        code, msg = classify_ssh_error(exc, "SSH tunnel")
+        raise HTTPException(status_code=code, detail=msg)
+    except Exception as exc:
+        code, msg = classify_ssh_error(exc, "SSH tunnel")
+        raise HTTPException(status_code=code, detail=msg)
 
 
 @router.post("/api/terminal/tunnels/{tunnel_id}/stop")
-def stop_ssh_tunnel(
+async def stop_ssh_tunnel(
     tunnel_id: str,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
@@ -1553,7 +1803,7 @@ def stop_ssh_tunnel(
         raise HTTPException(status_code=404, detail="Active tunnel not found")
     if existing.get("owner_id") != admin.id:
         raise HTTPException(status_code=403, detail="Not authorized to stop this tunnel")
-    stop_active_tunnel(tunnel_id)
+    await stop_active_tunnel_async(tunnel_id)
     tp = db.query(SshTunnelProfile).filter(SshTunnelProfile.active_tunnel_id == tunnel_id).first()
     if tp:
         tp.status = "stopped"

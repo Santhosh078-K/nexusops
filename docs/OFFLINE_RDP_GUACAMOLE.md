@@ -49,10 +49,22 @@ docker pull guacamole/guacamole:1.5.5
 docker save -o guacamole-1.5.5-images.tar guacamole/guacd:1.5.5 guacamole/guacamole:1.5.5
 ```
 
-Transfer `guacamole-1.5.5-images.tar` to the offline Ubuntu control node (verify SHA-256 checksum after transfer) and load it:
+Transfer `guacamole-1.5.5-images.tar` **and** `guacamole-auth-json-1.5.5.tar.gz` (from the official Apache Guacamole 1.5.5 release page) to the offline Ubuntu control node, verify their SHA-256 checksums, and prepare the explicit extension and properties files:
 
 ```bash
 docker load -i guacamole-1.5.5-images.tar
+
+# Extract guacamole-auth-json-1.5.5.jar into the mounted extensions directory
+tar -xzf guacamole-auth-json-1.5.5.tar.gz
+cp guacamole-auth-json-1.5.5/guacamole-auth-json-1.5.5.jar nexusops/guacamole/extensions/
+
+# Configure guacamole.properties (never commit this file)
+cp nexusops/guacamole/guacamole.properties.example nexusops/guacamole/guacamole.properties
+# Edit nexusops/guacamole/guacamole.properties and set json-secret-key to match GUACAMOLE_JSON_SECRET_KEY
+
+# Optional persistent directory for RDP file transfer (/drive/user-<id>)
+mkdir -p nexusops/guacamole/drive
+chown 1000:1000 nexusops/guacamole/drive
 ```
 
 Start the gateway using Docker Compose:
@@ -62,14 +74,14 @@ cd nexusops
 GUACAMOLE_JSON_SECRET_KEY=<same-32-hex-chars> docker compose -f docker-compose.guacamole.yml up -d
 ```
 
-Check health:
+Check health (the healthcheck explicitly asserts `guacamole-auth-json-1.5.5.jar` is present and `/guacamole/` responds):
 
 ```bash
 docker compose -f docker-compose.guacamole.yml ps
 curl -fsS http://127.0.0.1:8088/guacamole/ | head -n 5
 ```
 
-> **Note:** Setting `JSON_SECRET_KEY` on `guacamole/guacamole:1.5.5` automatically enables the bundled `guacamole-auth-json` extension. No database setup is needed for Guacamole itself because NexusOps stores RDP profiles and session audit logs in SQLite.
+> **Note:** Do **not** assume setting `JSON_SECRET_KEY` alone installs `guacamole-auth-json`. Mounting `guacamole-auth-json-1.5.5.jar` into `./guacamole/extensions/` and `guacamole.properties` with `json-secret-key` and `extension-priority: json` guarantees the extension loads deterministically in offline environments. No SQL database setup is needed for Guacamole itself because NexusOps stores RDP profiles and session audit logs in SQLite.
 
 ---
 
@@ -156,5 +168,6 @@ NexusOps uses **`MultiFernet`** encryption (`backend/app/services/enterprise_ser
 
 ## 6. Known Limitations
 
-- **Token revocation on disconnect:** Closing an active RDP tab in NexusOps marks the `RdpSession` record `closed` in SQLite and unmounts the iframe. Because raw Guacamole auth tokens are not stored in the database, the Guacamole token itself remains valid until `GUACAMOLE_TOKEN_TTL_SECONDS` expires.
-- **Unverified in offline dev environment:** Live `guacamole` + `guacd` containers and a live Windows RDP host were not running during Phase 2.1 development. Crypto (`guacamole-auth-json` AES-128-CBC + HMAC-SHA256) and `/api/tokens` request/response handling were verified via automated unit/mocked tests (`backend/tests/test_phase2_1_remote_access.py`).
+- **Token revocation on disconnect:** Closing an active RDP tab in NexusOps marks the `RdpSession` record `closed` in SQLite, unmounts the iframe, and issues a best-effort `DELETE {GUACAMOLE_URL}/api/tokens/{token}` using an ephemeral in-memory map (raw tokens are never persisted in SQLite or logged). If the server restarts before disconnect, the token expires automatically at `GUACAMOLE_TOKEN_TTL_SECONDS`.
+- **Browser vs. container URLs:** `GUACAMOLE_URL` is used server-side by FastAPI; `GUACAMOLE_PUBLIC_URL` must be reachable from the administrator's browser (never a Docker-only hostname like `http://guacamole:8080/guacamole`). The **Test Gateway** endpoint (`GET /api/rdp/gateway/health`) flags this automatically.
+- **Unverified in offline dev environment:** Live `guacamole` + `guacd` containers and a live Windows RDP host were not running during development. Crypto (`guacamole-auth-json` AES-128-CBC + HMAC-SHA256), gateway health probing, token revocation, and `/api/tokens` request/response handling were verified via automated unit/mocked tests (`backend/tests/test_phase2_1_remote_access.py`).

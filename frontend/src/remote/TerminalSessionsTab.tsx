@@ -3,9 +3,11 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import {
+  AlertTriangle,
   ClipboardCopy,
   ClipboardPaste,
   Eraser,
+  History,
   Maximize2,
   Minimize2,
   Plus,
@@ -56,7 +58,16 @@ interface SingleTerminalPaneProps {
     tabId: string,
     patch: Partial<Pick<TerminalTabItem, "status" | "sessionUuid" | "lastError" | "startedAtMs">>
   ) => void;
-  onTermReady: (tabId: string, api: { clear: () => void; copy: () => Promise<void>; paste: () => Promise<void>; fit: () => void }) => void;
+  onTermReady: (
+    tabId: string,
+    api: { clear: () => void; copy: () => Promise<void>; paste: () => Promise<void>; fit: () => void }
+  ) => void;
+}
+
+function sendResize(ws: WebSocket | null, term: XTerm | null) {
+  if (!ws || !term || ws.readyState !== WebSocket.OPEN) return;
+  if (term.cols < 20 || term.rows < 5) return;
+  ws.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } }));
 }
 
 function SingleTerminalPane({
@@ -70,31 +81,51 @@ function SingleTerminalPane({
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const onDataDispRef = useRef<{ dispose: () => void } | null>(null);
+  const startedSeqRef = useRef<number | null>(null);
+  const sessionUuidRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
 
-  const cleanupConnection = useCallback(() => {
+  const cleanupSocket = useCallback(() => {
     if (onDataDispRef.current) {
       onDataDispRef.current.dispose();
       onDataDispRef.current = null;
     }
     if (wsRef.current) {
+      const sock = wsRef.current;
+      wsRef.current = null;
       try {
-        wsRef.current.onopen = null;
-        wsRef.current.onmessage = null;
-        wsRef.current.onerror = null;
-        wsRef.current.onclose = null;
-        if (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING) {
-          wsRef.current.close();
+        sock.onopen = null;
+        sock.onmessage = null;
+        sock.onerror = null;
+        sock.onclose = null;
+        if (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING) {
+          sock.close();
         }
       } catch {
         // ignore close errors
       }
-      wsRef.current = null;
     }
   }, []);
 
-  // Create xterm instance once per tab
+  const fitAndSync = useCallback(() => {
+    const term = xtermRef.current;
+    const fitAddon = fitRef.current;
+    const el = containerRef.current;
+    if (!term || !fitAddon || !el || el.clientWidth === 0 || el.clientHeight === 0) return;
+    try {
+      fitAddon.fit();
+      sendResize(wsRef.current, term);
+    } catch {
+      // ignore transient resize errors
+    }
+  }, []);
+
+  // Create xterm instance + ResizeObserver once per tab
   useEffect(() => {
-    if (!containerRef.current || xtermRef.current) return;
+    mountedRef.current = true;
+    const el = containerRef.current;
+    if (!el || xtermRef.current) return;
+
     const term = new XTerm({
       cursorBlink: true,
       fontSize: tab.fontSize,
@@ -103,8 +134,10 @@ function SingleTerminalPane({
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.open(containerRef.current);
-    fitAddon.fit();
+    term.open(el);
+    if (el.clientWidth > 0 && el.clientHeight > 0) {
+      fitAddon.fit();
+    }
 
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type === "keydown" && ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === "c") {
@@ -113,11 +146,14 @@ function SingleTerminalPane({
         return false;
       }
       if (ev.type === "keydown" && ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === "v") {
-        navigator.clipboard?.readText().then((txt) => {
-          if (txt && wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(txt);
-          }
-        }).catch(() => {});
+        navigator.clipboard
+          ?.readText()
+          .then((txt) => {
+            if (txt && wsRef.current?.readyState === WebSocket.OPEN) {
+              wsRef.current.send(txt);
+            }
+          })
+          .catch(() => {});
         return false;
       }
       return true;
@@ -138,37 +174,28 @@ function SingleTerminalPane({
           wsRef.current.send(txt);
         }
       },
-      fit: () => {
-        try {
-          fitAddon.fit();
-          if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(
-              JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })
-            );
-          }
-        } catch {
-          // ignore hidden container fit
-        }
-      },
+      fit: fitAndSync,
     });
 
-    const onResize = () => {
-      try {
-        fitAddon.fit();
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-          wsRef.current.send(
-            JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })
-          );
-        }
-      } catch {
-        // ignore
-      }
+    const ro = new ResizeObserver(() => fitAndSync());
+    ro.observe(el);
+
+    const onBeforeUnload = () => {
+      cleanupSocket();
     };
-    window.addEventListener("resize", onResize);
+    window.addEventListener("beforeunload", onBeforeUnload);
 
     return () => {
-      window.removeEventListener("resize", onResize);
-      cleanupConnection();
+      mountedRef.current = false;
+      ro.disconnect();
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      cleanupSocket();
+      // Allow React StrictMode remount to start cleanly only after true unmount closes pending session
+      const pendingUuid = sessionUuidRef.current;
+      sessionUuidRef.current = null;
+      if (pendingUuid) {
+        remoteApiFetch(`/api/terminal/sessions/${pendingUuid}/close`, { method: "POST" }).catch(() => {});
+      }
       term.dispose();
       xtermRef.current = null;
       fitRef.current = null;
@@ -183,31 +210,26 @@ function SingleTerminalPane({
     term.options.fontSize = tab.fontSize;
     term.options.theme = TERM_THEMES[tab.theme];
     if (isActive) {
-      setTimeout(() => {
-        try {
-          fitRef.current?.fit();
-          if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(
-              JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })
-            );
-          }
-        } catch {
-          // ignore
-        }
-      }, 40);
+      const id = window.setTimeout(fitAndSync, 40);
+      return () => window.clearTimeout(id);
     }
-  }, [tab.fontSize, tab.theme, isActive]);
+  }, [tab.fontSize, tab.theme, isActive, fitAndSync]);
 
-  // Connect / reconnect effect
+  // Connect / reconnect (guarded against React StrictMode duplicate POST /connect)
   useEffect(() => {
-    let cancelled = false;
     const term = xtermRef.current;
     if (!term) return;
+    if (startedSeqRef.current === tab.reconnectSeq) return;
+    startedSeqRef.current = tab.reconnectSeq;
+
+    let aborted = false;
 
     const connect = async () => {
-      cleanupConnection();
+      cleanupSocket();
       onStatusChange(tab.id, { status: "connecting", lastError: null, startedAtMs: Date.now() });
-      term.writeln(`\r\n\x1b[36m[NexusOps] Connecting to ${tab.sshUsername}@${tab.hostname}:${tab.sshPort}...\x1b[0m`);
+      term.writeln(
+        `\r\n\x1b[36m[NexusOps] Connecting to ${tab.sshUsername}@${tab.hostname}:${tab.sshPort}...\x1b[0m`
+      );
 
       try {
         const res = tab.profileId
@@ -227,13 +249,24 @@ function SingleTerminalPane({
               }
             );
 
-        if (cancelled) return;
+        if (aborted || !mountedRef.current) {
+          remoteApiFetch(`/api/terminal/sessions/${res.session_uuid}/close`, {
+            method: "POST",
+          }).catch(() => {});
+          return;
+        }
+
+        sessionUuidRef.current = res.session_uuid;
         onStatusChange(tab.id, { sessionUuid: res.session_uuid });
 
+        fitAndSync();
+        const cols = Math.max(20, Math.min(400, term.cols || 120));
+        const rows = Math.max(5, Math.min(200, term.rows || 32));
         const proto = window.location.protocol === "https:" ? "wss" : "ws";
         const wsUrl = `${proto}://${window.location.host}/ws/terminal/${res.session_uuid}?ticket=${encodeURIComponent(
           res.ws_ticket
-        )}`;
+        )}&cols=${cols}&rows=${rows}`;
+
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
 
@@ -241,9 +274,12 @@ function SingleTerminalPane({
           const text = typeof ev.data === "string" ? ev.data : "";
           term.write(text);
           if (text.includes("[NexusOps] Connected to ")) {
-            onStatusChange(tab.id, { status: "connected", lastError: null, startedAtMs: Date.now() });
-            fitRef.current?.fit();
-            ws.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } }));
+            onStatusChange(tab.id, {
+              status: "connected",
+              lastError: null,
+              startedAtMs: Date.now(),
+            });
+            fitAndSync();
             onDataDispRef.current?.dispose();
             onDataDispRef.current = term.onData((data) => {
               if (ws.readyState === WebSocket.OPEN) {
@@ -253,28 +289,36 @@ function SingleTerminalPane({
             term.focus();
           } else if (
             text.includes("[NexusOps Security]") ||
-            text.includes("[NexusOps] SSH authentication or connection failed")
+            text.includes("[NexusOps] SSH authentication failed") ||
+            text.includes("[NexusOps] SSH connection failed")
           ) {
             onStatusChange(tab.id, { status: "error", lastError: text.trim() });
           }
         };
 
         ws.onerror = () => {
-          if (!cancelled) {
-            onStatusChange(tab.id, { status: "error", lastError: "WebSocket transport error" });
+          if (mountedRef.current) {
+            onStatusChange(tab.id, {
+              status: "error",
+              lastError: "WebSocket transport error (check origin/backend connectivity).",
+            });
           }
         };
 
         ws.onclose = () => {
           onDataDispRef.current?.dispose();
           onDataDispRef.current = null;
-          if (!cancelled) {
+          if (wsRef.current === ws) {
+            wsRef.current = null;
+          }
+          sessionUuidRef.current = null;
+          if (mountedRef.current) {
             onStatusChange(tab.id, { status: "disconnected" });
             term.writeln("\r\n\x1b[33m[NexusOps] Session closed.\x1b[0m");
           }
         };
       } catch (err: any) {
-        if (!cancelled) {
+        if (mountedRef.current) {
           term.writeln(`\r\n\x1b[31m[Error] ${err.message}\x1b[0m`);
           onStatusChange(tab.id, { status: "error", lastError: err.message });
         }
@@ -283,8 +327,7 @@ function SingleTerminalPane({
 
     connect();
     return () => {
-      cancelled = true;
-      cleanupConnection();
+      aborted = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.reconnectSeq]);
@@ -292,7 +335,7 @@ function SingleTerminalPane({
   return (
     <div
       ref={containerRef}
-      className={`w-full h-full min-h-[420px] ${isActive ? "block" : "hidden"}`}
+      className={`w-full h-full ${isActive ? "block" : "hidden"}`}
     />
   );
 }
@@ -315,11 +358,10 @@ export function TerminalSessionsTab({
   const [tabs, setTabs] = useState<TerminalTabItem[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<TerminalSessionRecord[]>([]);
 
-  // Quick-connect picker
   const [quickSource, setQuickSource] = useState<string>("");
   const [quickUser, setQuickUser] = useState("ansible");
   const [quickPort, setQuickPort] = useState(22);
@@ -327,6 +369,7 @@ export function TerminalSessionsTab({
   const termApisRef = useRef<
     Record<string, { clear: () => void; copy: () => Promise<void>; paste: () => Promise<void>; fit: () => void }>
   >({});
+  const consumedLaunchRef = useRef<string | null>(null);
 
   const verifiedHosts = hosts.filter((h) => h.fingerprint_verified);
 
@@ -353,7 +396,8 @@ export function TerminalSessionsTab({
   }, []);
 
   useEffect(() => {
-    if (!launchRequest) return;
+    if (!launchRequest || consumedLaunchRef.current === launchRequest.requestId) return;
+    consumedLaunchRef.current = launchRequest.requestId;
     openTab(launchRequest);
     onConsumeLaunch();
   }, [launchRequest, openTab, onConsumeLaunch]);
@@ -464,96 +508,26 @@ export function TerminalSessionsTab({
 
   useEffect(() => {
     if (activeTabId) {
-      setTimeout(() => termApisRef.current[activeTabId]?.fit(), 50);
+      const id = window.setTimeout(() => termApisRef.current[activeTabId]?.fit(), 60);
+      return () => window.clearTimeout(id);
     }
-  }, [activeTabId, fullscreen]);
+  }, [activeTabId, fullscreen, showHistory]);
 
   return (
     <div
       className={
         fullscreen
-          ? "fixed inset-0 z-50 bg-[#060b16] p-4 flex flex-col gap-3"
+          ? "fixed inset-0 z-50 bg-[#060b16] p-3 flex flex-col gap-2"
           : "space-y-3"
       }
     >
-      {/* Quick Connect Bar */}
-      <form
-        onSubmit={handleQuickConnect}
-        className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-[#0b1324] border border-slate-800/80 text-xs"
-      >
-        <select
-          value={quickSource}
-          onChange={(e) => setQuickSource(e.target.value)}
-          className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-        >
-          <option value="">Select saved SSH profile or verified host...</option>
-          {profiles.filter((p) => p.fingerprint_verified).length > 0 && (
-            <optgroup label="Saved SSH Profiles">
-              {profiles
-                .filter((p) => p.fingerprint_verified)
-                .map((p) => (
-                  <option key={`p:${p.id}`} value={`p:${p.id}`}>
-                    {p.name} ({p.ssh_username}@{p.hostname}:{p.ssh_port})
-                  </option>
-                ))}
-            </optgroup>
-          )}
-          {verifiedHosts.length > 0 && (
-            <optgroup label="Verified Hosts (Control-Node Key)">
-              {verifiedHosts.map((h) => (
-                <option key={`h:${h.id}`} value={`h:${h.id}`}>
-                  {h.hostname} ({h.ip_address})
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-
-        {isHostQuick && (
-          <>
-            <input
-              value={quickUser}
-              onChange={(e) => setQuickUser(e.target.value)}
-              placeholder="username"
-              className="w-28 px-2.5 py-1.5 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-            />
-            <input
-              type="number"
-              min={1}
-              max={65535}
-              value={quickPort}
-              onChange={(e) => setQuickPort(Number(e.target.value))}
-              className="w-20 px-2.5 py-1.5 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-            />
-          </>
-        )}
-
-        <button
-          type="submit"
-          disabled={!quickSource}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-medium"
-        >
-          <Plus size={13} /> Open Tab
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowHistory((v) => !v)}
-          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
-        >
-          {showHistory ? "Hide History" : "Session History"}
-        </button>
-      </form>
-
-      {/* Tabbed Terminal Container */}
-      <div className="flex flex-col flex-1 min-h-0 rounded-xl bg-[#060b16] border border-slate-800/90 overflow-hidden">
-        {/* Tabs Strip */}
-        <div className="flex items-center justify-between gap-2 bg-[#0b1324] border-b border-slate-800 px-2 py-1.5 overflow-x-auto">
-          <div className="flex items-center gap-1 min-w-0">
+      {/* Compact Quick-Connect & Tabs Bar */}
+      <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden flex flex-col">
+        {/* Horizontal Tabs Strip + Quick Connect */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 bg-[#08101f]">
+          <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
             {tabs.length === 0 ? (
-              <span className="px-2 py-1 text-[11px] text-slate-500">
-                No active terminal tabs
-              </span>
+              <span className="text-xs text-slate-500 px-1">No open terminal tabs</span>
             ) : (
               tabs.map((t) => {
                 const isAct = t.id === activeTabId;
@@ -569,23 +543,23 @@ export function TerminalSessionsTab({
                   <div
                     key={t.id}
                     onClick={() => setActiveTabId(t.id)}
-                    className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-colors shrink-0 ${
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer shrink-0 transition-colors ${
                       isAct
-                        ? "bg-[#060b16] text-white border border-slate-700"
-                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
+                        ? "bg-[#0c1526] text-white border border-slate-700"
+                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent"
                     }`}
                   >
                     <span className={`h-2 w-2 rounded-full ${dotColor}`} />
-                    <span className="max-w-[160px] truncate">{t.label}</span>
+                    <span className="max-w-[160px] truncate font-medium">{t.label}</span>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         closeTab(t);
                       }}
-                      className="text-slate-500 hover:text-rose-400"
                       title="Close tab"
+                      className="text-slate-500 hover:text-rose-400"
                     >
-                      <X size={12} />
+                      <X size={13} />
                     </button>
                   </div>
                 );
@@ -593,14 +567,102 @@ export function TerminalSessionsTab({
             )}
           </div>
 
-          {/* Active Tab Controls */}
-          {activeTab && (
-            <div className="flex items-center gap-1.5 text-[11px] shrink-0">
-              <span className="hidden sm:inline text-slate-400 font-mono pr-1">
+          <form onSubmit={handleQuickConnect} className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <select
+              value={quickSource}
+              onChange={(e) => setQuickSource(e.target.value)}
+              aria-label="Quick connect target"
+              className="px-2.5 py-1.5 rounded-lg bg-[#0c1526] border border-slate-700 text-slate-100 text-xs max-w-[230px]"
+            >
+              <option value="">Quick connect...</option>
+              {profiles.filter((p) => p.fingerprint_verified).length > 0 && (
+                <optgroup label="Saved Profiles">
+                  {profiles
+                    .filter((p) => p.fingerprint_verified)
+                    .map((p) => (
+                      <option key={`p:${p.id}`} value={`p:${p.id}`}>
+                        {p.name} ({p.ssh_username}@{p.hostname})
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {verifiedHosts.length > 0 && (
+                <optgroup label="Verified Hosts">
+                  {verifiedHosts.map((h) => (
+                    <option key={`h:${h.id}`} value={`h:${h.id}`}>
+                      {h.hostname} ({h.ip_address})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            {isHostQuick && (
+              <>
+                <input
+                  value={quickUser}
+                  onChange={(e) => setQuickUser(e.target.value)}
+                  placeholder="user"
+                  className="w-24 px-2 py-1.5 rounded-lg bg-[#0c1526] border border-slate-700 text-white text-xs"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={quickPort}
+                  onChange={(e) => setQuickPort(Number(e.target.value))}
+                  className="w-16 px-2 py-1.5 rounded-lg bg-[#0c1526] border border-slate-700 text-white text-xs"
+                />
+              </>
+            )}
+            <button
+              type="submit"
+              disabled={!quickSource}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium"
+            >
+              <Plus size={13} /> New Tab
+            </button>
+            {!fullscreen && (
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                title="Toggle session history"
+                className={`p-1.5 rounded-lg border text-xs ${
+                  showHistory
+                    ? "bg-blue-600/20 border-blue-500/40 text-blue-300"
+                    : "bg-[#0c1526] border-slate-700 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <History size={14} />
+              </button>
+            )}
+          </form>
+        </div>
+
+        {/* Active Session Compact Toolbar */}
+        {activeTab && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/80 bg-[#0c1526] text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-mono text-slate-200 truncate">
+                {activeTab.sshUsername}@{activeTab.hostname}:{activeTab.sshPort}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                  activeTab.status === "connected"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : activeTab.status === "connecting"
+                    ? "bg-amber-500/15 text-amber-300"
+                    : activeTab.status === "error"
+                    ? "bg-rose-500/15 text-rose-300"
+                    : "bg-slate-800 text-slate-400"
+                }`}
+              >
                 {activeTab.status === "connected"
-                  ? formatDuration((Date.now() - activeTab.startedAtMs) / 1000 + tick * 0)
+                  ? `Connected • ${formatDuration((Date.now() - activeTab.startedAtMs) / 1000)}`
                   : activeTab.status}
               </span>
+            </div>
+
+            <div className="flex items-center gap-1">
               <select
                 value={activeTab.theme}
                 onChange={(e) =>
@@ -611,7 +673,7 @@ export function TerminalSessionsTab({
                   )
                 }
                 aria-label="Terminal theme"
-                className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-200"
+                className="px-2 py-1 rounded-md bg-slate-800 border border-slate-700 text-slate-200 text-xs"
               >
                 <option value="dark">Dark</option>
                 <option value="slate">Slate</option>
@@ -626,7 +688,7 @@ export function TerminalSessionsTab({
                   )
                 }
                 title="Decrease font size"
-                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
               >
                 A-
               </button>
@@ -639,28 +701,28 @@ export function TerminalSessionsTab({
                   )
                 }
                 title="Increase font size"
-                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
               >
                 A+
               </button>
               <button
                 onClick={() => termApisRef.current[activeTab.id]?.copy()}
                 title="Copy selection (Ctrl+Shift+C)"
-                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
               >
                 <ClipboardCopy size={13} />
               </button>
               <button
                 onClick={() => termApisRef.current[activeTab.id]?.paste()}
                 title="Paste (Ctrl+Shift+V)"
-                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
               >
                 <ClipboardPaste size={13} />
               </button>
               <button
                 onClick={() => termApisRef.current[activeTab.id]?.clear()}
-                title="Clear terminal"
-                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                title="Clear screen"
+                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
               >
                 <Eraser size={13} />
               </button>
@@ -673,37 +735,51 @@ export function TerminalSessionsTab({
                   )
                 }
                 title="Reconnect"
-                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-blue-300"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-blue-300"
               >
                 <RotateCcw size={13} />
               </button>
-              {activeTab.status === "connected" || activeTab.status === "connecting" ? (
+              {(activeTab.status === "connected" || activeTab.status === "connecting") && (
                 <button
                   onClick={() => disconnectTab(activeTab)}
                   title="Disconnect"
-                  className="p-1.5 rounded bg-rose-600/80 hover:bg-rose-600 text-white"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600/80 hover:bg-rose-600 text-white"
                 >
                   <Power size={13} />
                 </button>
-              ) : null}
+              )}
               <button
                 onClick={() => setFullscreen((v) => !v)}
                 title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
               >
                 {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Panes */}
-        <div className="flex-1 min-h-[440px] p-2 relative">
+        {activeTab?.lastError && (
+          <div className="px-3 py-2 bg-rose-500/10 border-b border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+            <AlertTriangle size={14} className="shrink-0" />
+            <span className="truncate">{activeTab.lastError}</span>
+          </div>
+        )}
+
+        {/* Maximum-Area Terminal Viewport */}
+        <div
+          className={`bg-[#060b16] p-2 ${
+            fullscreen ? "flex-1 min-h-0" : "h-[calc(100vh-290px)] min-h-[460px]"
+          }`}
+        >
           {tabs.length === 0 ? (
-            <div className="h-[440px] flex flex-col items-center justify-center text-slate-500 text-xs gap-2">
+            <div className="h-full flex flex-col items-center justify-center text-slate-500 gap-2 text-sm">
               <Terminal size={28} className="text-slate-700" />
-              <p>Select a saved SSH profile or verified host above to open a terminal tab.</p>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-slate-300 font-medium">No active SSH terminal session</p>
+              <p className="text-xs text-slate-500">
+                Use Quick Connect above or click Connect on any profile in SSH Connections.
+              </p>
+              <p className="text-xs text-slate-600">
                 Shortcuts: Ctrl+Shift+C copy • Ctrl+Shift+V paste
               </p>
             </div>
@@ -721,49 +797,49 @@ export function TerminalSessionsTab({
         </div>
       </div>
 
-      {/* Session History */}
+      {/* Collapsible Session History */}
       {!fullscreen && showHistory && (
-        <div className="rounded-xl bg-[#0b1324] border border-slate-800/80 p-4 space-y-2 text-xs">
-          <div className="flex items-center justify-between">
+        <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800">
             <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-              Recent Terminal Sessions
+              Terminal Session History
             </h3>
             <button
               onClick={loadHistory}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-slate-300 text-[11px]"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"
             >
-              <RefreshCw size={11} /> Refresh
+              <RefreshCw size={12} /> Refresh
             </button>
           </div>
-          <div className="overflow-x-auto max-h-64">
-            <table className="w-full text-left text-[11px]">
-              <thead className="text-slate-400 border-b border-slate-800">
+          <div className="overflow-x-auto max-h-60">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="py-1.5 pr-3">Host</th>
-                  <th className="py-1.5 pr-3">Account</th>
-                  <th className="py-1.5 pr-3">Status</th>
-                  <th className="py-1.5 pr-3">Duration</th>
-                  <th className="py-1.5 pr-3">Close Reason</th>
-                  <th className="py-1.5 text-right">Action</th>
+                  <th className="py-2 px-4">Host</th>
+                  <th className="py-2 px-4">Account</th>
+                  <th className="py-2 px-4">Status</th>
+                  <th className="py-2 px-4">Duration</th>
+                  <th className="py-2 px-4">Close Reason</th>
+                  <th className="py-2 px-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {history.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-4 text-center text-slate-500">
+                    <td colSpan={6} className="py-6 text-center text-slate-500">
                       No terminal sessions recorded yet.
                     </td>
                   </tr>
                 ) : (
                   history.map((s) => (
                     <tr key={s.session_uuid}>
-                      <td className="py-1.5 pr-3 text-slate-200">{s.hostname || `host#${s.host_id}`}</td>
-                      <td className="py-1.5 pr-3 font-mono text-slate-400">
+                      <td className="py-2 px-4 text-slate-200">{s.hostname || `host#${s.host_id}`}</td>
+                      <td className="py-2 px-4 font-mono text-slate-400">
                         {s.ssh_username}:{s.ssh_port}
                       </td>
-                      <td className="py-1.5 pr-3">
+                      <td className="py-2 px-4">
                         <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] ${
+                          className={`px-2 py-0.5 rounded-full text-[11px] ${
                             s.status === "active"
                               ? "bg-emerald-500/15 text-emerald-300"
                               : s.status === "failed"
@@ -774,11 +850,11 @@ export function TerminalSessionsTab({
                           {s.status}
                         </span>
                       </td>
-                      <td className="py-1.5 pr-3 text-slate-400 font-mono">
+                      <td className="py-2 px-4 font-mono text-slate-400">
                         {formatDuration(s.duration_seconds)}
                       </td>
-                      <td className="py-1.5 pr-3 text-slate-400">{s.close_reason || "—"}</td>
-                      <td className="py-1.5 text-right">
+                      <td className="py-2 px-4 text-slate-400">{s.close_reason || "—"}</td>
+                      <td className="py-2 px-4 text-right">
                         {(s.status === "active" || s.status === "pending") && (
                           <button
                             onClick={async () => {
@@ -787,7 +863,7 @@ export function TerminalSessionsTab({
                               });
                               await loadHistory();
                             }}
-                            className="px-2 py-0.5 rounded bg-rose-600/80 text-white text-[10px]"
+                            className="px-2.5 py-1 rounded-md bg-rose-600/80 hover:bg-rose-600 text-white text-xs"
                           >
                             Terminate
                           </button>

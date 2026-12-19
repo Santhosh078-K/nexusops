@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   Cable,
   CheckCircle2,
   Copy,
+  History,
   LoaderCircle,
   Maximize2,
   Minimize2,
@@ -21,7 +23,7 @@ import {
   formatDuration,
   formatRelativeTime,
   remoteApiFetch,
-  type RdpGatewayStatus,
+  type RdpGatewayHealth,
   type RdpProfile,
   type RdpSessionRecord,
   type WindowsHost,
@@ -39,6 +41,9 @@ interface ActiveRdpTab {
 interface WindowsRdpTabProps {
   hosts: WindowsHost[];
   profiles: RdpProfile[];
+  createTrigger?: number;
+  launchProfile?: { profile: RdpProfile; reqId: number } | null;
+  onConsumeLaunchProfile?: () => void;
   onRefresh: () => Promise<void>;
   onActiveCountChange: (count: number) => void;
 }
@@ -46,19 +51,27 @@ interface WindowsRdpTabProps {
 export function WindowsRdpTab({
   hosts,
   profiles,
+  createTrigger = 0,
+  launchProfile,
+  onConsumeLaunchProfile,
   onRefresh,
   onActiveCountChange,
 }: WindowsRdpTabProps) {
-  const [gatewayStatus, setGatewayStatus] = useState<RdpGatewayStatus | null>(null);
+  const [gatewayHealth, setGatewayHealth] = useState<RdpGatewayHealth | null>(null);
+  const [checkingGateway, setCheckingGateway] = useState(false);
   const [sessions, setSessions] = useState<RdpSessionRecord[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+
   const [activeTabs, setActiveTabs] = useState<ActiveRdpTab[]>([]);
   const [activeTabUuid, setActiveTabUuid] = useState<string | null>(null);
+  const [showProfilesWhileActive, setShowProfilesWhileActive] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
 
   const [viewMode, setViewMode] = useState<"all" | "favorites" | "recent">("all");
   const [search, setSearch] = useState("");
-  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: "ok" | "err" | "warn"; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const consumedLaunchRef = useRef<number | null>(null);
 
   // Add/Edit Modal
   const [showModal, setShowModal] = useState(false);
@@ -77,22 +90,38 @@ export function WindowsRdpTab({
   const [isFavorite, setIsFavorite] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<RdpProfile | null>(null);
 
-  const loadMeta = useCallback(async () => {
+  const runGatewayCheck = useCallback(async (showToast = false) => {
+    setCheckingGateway(true);
     try {
-      const [st, sess] = await Promise.all([
-        remoteApiFetch<RdpGatewayStatus>("/api/rdp/status"),
-        remoteApiFetch<{ items: RdpSessionRecord[] }>("/api/rdp/sessions?page=1&page_size=25"),
-      ]);
-      setGatewayStatus(st);
-      setSessions(sess.items || []);
+      const health = await remoteApiFetch<RdpGatewayHealth>("/api/rdp/gateway/health");
+      setGatewayHealth(health);
+      if (showToast) {
+        if (health.reachable && health.api_tokens_status === "ready" && health.secret_key_valid && health.public_url_browser_safe) {
+          setNotice({ type: "ok", text: "Guacamole gateway is reachable and /api/tokens responded (note: Windows RDP auth is verified only when a session connects)." });
+        } else {
+          setNotice({ type: "warn", text: health.error || "Guacamole gateway is not fully ready." });
+        }
+      }
+    } catch (err: any) {
+      if (showToast) setNotice({ type: "err", text: err.message });
+    } finally {
+      setCheckingGateway(false);
+    }
+  }, []);
+
+  const loadSessions = useCallback(async () => {
+    try {
+      const res = await remoteApiFetch<{ items: RdpSessionRecord[] }>("/api/rdp/sessions?page=1&page_size=25");
+      setSessions(res.items || []);
     } catch {
-      // keep silent if transient
+      // ignore transient error
     }
   }, []);
 
   useEffect(() => {
-    loadMeta();
-  }, [loadMeta]);
+    runGatewayCheck(false);
+    loadSessions();
+  }, [runGatewayCheck, loadSessions]);
 
   useEffect(() => {
     onActiveCountChange(activeTabs.length);
@@ -114,6 +143,13 @@ export function WindowsRdpTab({
     setIsFavorite(false);
     setShowModal(true);
   };
+
+  useEffect(() => {
+    if (createTrigger > 0 && hosts.length > 0) {
+      openCreate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createTrigger]);
 
   const openEdit = (p: RdpProfile) => {
     setEditing(p);
@@ -171,54 +207,65 @@ export function WindowsRdpTab({
     }
   };
 
-  const handleTest = async (p: RdpProfile) => {
-    setBusyId(`test-${p.id}`);
+  const handleTestTcp = async (p: RdpProfile) => {
+    setBusyId(`tcp-${p.id}`);
     setNotice(null);
     try {
-      const res = await remoteApiFetch<{ reachable: boolean; message: string }>(
+      const res = await remoteApiFetch<{ tcp_reachable: boolean; rdp_auth_verified: boolean; message: string }>(
         `/api/rdp/profiles/${p.id}/test`,
         { method: "POST" }
       );
-      setNotice({ type: "ok", text: `${p.name}: ${res.message}` });
+      setNotice({ type: "warn", text: `${p.name} — TCP Only Check: ${res.message}` });
     } catch (err: any) {
-      setNotice({ type: "err", text: `${p.name}: ${err.message}` });
+      setNotice({ type: "err", text: `${p.name} — TCP Check Failed: ${err.message}` });
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleConnect = async (p: RdpProfile) => {
-    setBusyId(`conn-${p.id}`);
-    setNotice(null);
-    try {
-      const res = await remoteApiFetch<{
-        session_uuid: string;
-        profile_id: number;
-        profile_name: string;
-        hostname: string;
-        client_url: string;
-        expires_at: string;
-      }>(`/api/rdp/profiles/${p.id}/connect`, { method: "POST" });
+  const handleConnect = useCallback(
+    async (p: RdpProfile) => {
+      setBusyId(`conn-${p.id}`);
+      setNotice(null);
+      try {
+        const res = await remoteApiFetch<{
+          session_uuid: string;
+          profile_id: number;
+          profile_name: string;
+          hostname: string;
+          client_url: string;
+          expires_at: string;
+        }>(`/api/rdp/profiles/${p.id}/connect`, { method: "POST" });
 
-      const tab: ActiveRdpTab = {
-        sessionUuid: res.session_uuid,
-        profileId: res.profile_id,
-        title: res.profile_name,
-        hostname: res.hostname,
-        clientUrl: res.client_url,
-        expiresAt: res.expires_at,
-      };
-      setActiveTabs((prev) => [...prev, tab]);
-      setActiveTabUuid(tab.sessionUuid);
-      await onRefresh();
-      await loadMeta();
-    } catch (err: any) {
-      setNotice({ type: "err", text: err.message });
-      await loadMeta();
-    } finally {
-      setBusyId(null);
-    }
-  };
+        const tab: ActiveRdpTab = {
+          sessionUuid: res.session_uuid,
+          profileId: res.profile_id,
+          title: res.profile_name,
+          hostname: res.hostname,
+          clientUrl: res.client_url,
+          expiresAt: res.expires_at,
+        };
+        setActiveTabs((prev) => [...prev, tab]);
+        setActiveTabUuid(tab.sessionUuid);
+        setShowProfilesWhileActive(false);
+        await onRefresh();
+        await loadSessions();
+      } catch (err: any) {
+        setNotice({ type: "err", text: err.message });
+        await loadSessions();
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [onRefresh, loadSessions]
+  );
+
+  useEffect(() => {
+    if (!launchProfile || consumedLaunchRef.current === launchProfile.reqId) return;
+    consumedLaunchRef.current = launchProfile.reqId;
+    handleConnect(launchProfile.profile);
+    onConsumeLaunchProfile?.();
+  }, [launchProfile, handleConnect, onConsumeLaunchProfile]);
 
   const handleCloseTab = async (tab: ActiveRdpTab) => {
     await remoteApiFetch(`/api/rdp/sessions/${tab.sessionUuid}/close`, {
@@ -231,7 +278,7 @@ export function WindowsRdpTab({
       }
       return next;
     });
-    await loadMeta();
+    await loadSessions();
   };
 
   const filtered = useMemo(() => {
@@ -256,58 +303,104 @@ export function WindowsRdpTab({
   }, [profiles, viewMode, search]);
 
   const activeTab = activeTabs.find((t) => t.sessionUuid === activeTabUuid) || null;
+  const showingViewer = activeTabs.length > 0 && !showProfilesWhileActive;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-white">Windows Remote Desktop (RDP)</h2>
-          <p className="text-xs text-slate-400">
-            Apache Guacamole HTML5 gateway with encrypted auth-json tokens, NLA, and session auditing.
-          </p>
+      {/* Honest 3-Tier Gateway Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#0c1526] border border-slate-800/80 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                gatewayHealth?.configured ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            1. Gateway Config: {gatewayHealth?.configured ? "Set" : "Missing"}
+          </span>
+          <span className="text-slate-600">|</span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                gatewayHealth?.reachable && gatewayHealth.api_tokens_status === "ready"
+                  ? "bg-emerald-400"
+                  : gatewayHealth?.configured
+                  ? "bg-rose-400"
+                  : "bg-slate-600"
+              }`}
+            />
+            2. Gateway Available:{" "}
+            {gatewayHealth?.reachable && gatewayHealth.api_tokens_status === "ready"
+              ? "Ready"
+              : gatewayHealth?.api_tokens_status || "Unknown"}
+          </span>
+          <span className="text-slate-600">|</span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                activeTabs.length > 0 ? "bg-emerald-400" : "bg-slate-600"
+              }`}
+            />
+            3. RDP Sessions: {activeTabs.length > 0 ? `${activeTabs.length} active` : "None active"}
+          </span>
         </div>
-        <div className="flex gap-2">
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => runGatewayCheck(true)}
+            disabled={checkingGateway}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          >
+            {checkingGateway ? <LoaderCircle size={13} className="animate-spin" /> : <Activity size={13} />}
+            Test Gateway
+          </button>
+          <button
+            onClick={() => setShowHistory((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          >
+            <History size={13} /> History
+          </button>
           <button
             onClick={openCreate}
             disabled={hosts.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-medium"
           >
-            <Plus size={14} /> Add RDP Profile
-          </button>
-          <button
-            onClick={async () => {
-              await onRefresh();
-              await loadMeta();
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs border border-slate-700"
-          >
-            <RefreshCw size={13} /> Refresh
+            <Plus size={13} /> Add RDP Profile
           </button>
         </div>
       </div>
 
-      {/* Honest Gateway Status Banner */}
-      {gatewayStatus && !gatewayStatus.configured && (
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2">
+      {gatewayHealth && !gatewayHealth.configured && (
+        <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
           <AlertTriangle size={15} className="shrink-0 mt-0.5" />
           <div>
-            <div className="font-semibold">Apache Guacamole Gateway Not Configured</div>
-            <p className="text-[11px] text-amber-200/80 mt-0.5">
-              Set <code className="font-mono">GUACAMOLE_URL</code> and{" "}
-              <code className="font-mono">GUACAMOLE_JSON_SECRET_KEY</code> in{" "}
-              <code className="font-mono">backend/.env</code> and start{" "}
-              <code className="font-mono">docker-compose.guacamole.yml</code> to enable live RDP sessions.
-              See <code className="font-mono">docs/OFFLINE_RDP_GUACAMOLE.md</code>.
-            </p>
+            <span className="font-semibold">Apache Guacamole is not configured.</span>{" "}
+            Set <code className="font-mono">GUACAMOLE_URL</code>,{" "}
+            <code className="font-mono">GUACAMOLE_PUBLIC_URL</code>, and{" "}
+            <code className="font-mono">GUACAMOLE_JSON_SECRET_KEY</code> in{" "}
+            <code className="font-mono">backend/.env</code>, place{" "}
+            <code className="font-mono">guacamole-auth-json-1.5.5.jar</code> in{" "}
+            <code className="font-mono">guacamole/extensions/</code>, and see{" "}
+            <code className="font-mono">docs/OFFLINE_RDP_GUACAMOLE.md</code>.
           </div>
+        </div>
+      )}
+
+      {gatewayHealth?.configured && !gatewayHealth.public_url_browser_safe && (
+        <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
+          <AlertTriangle size={14} />
+          <code className="font-mono">GUACAMOLE_PUBLIC_URL</code> appears to use a Docker-internal hostname.
+          Set it to a browser-reachable HTTPS URL.
         </div>
       )}
 
       {notice && (
         <div
-          className={`flex items-center justify-between gap-2 p-3 rounded-xl border text-xs ${
+          className={`flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-xs ${
             notice.type === "ok"
               ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+              : notice.type === "warn"
+              ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
               : "bg-rose-500/10 border-rose-500/30 text-rose-300"
           }`}
         >
@@ -315,362 +408,374 @@ export function WindowsRdpTab({
             {notice.type === "ok" ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
             {notice.text}
           </span>
-          <button onClick={() => setNotice(null)}><X size={13} /></button>
+          <button onClick={() => setNotice(null)}><X size={14} /></button>
         </div>
       )}
 
-      {/* Split Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-4 rounded-xl bg-[#0b1324] border border-slate-800/80 p-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg bg-[#070d19] border border-slate-800 p-0.5 text-[11px]">
-              {(
-                [
-                  ["all", "All"],
-                  ["favorites", "Favs"],
-                  ["recent", "Recent"],
-                ] as const
-              ).map(([id, label]) => (
+      {/* Active RDP Session Tabs Strip (when sessions exist) */}
+      {activeTabs.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0c1526] border border-slate-800">
+          <div className="flex items-center gap-1 overflow-x-auto">
+            {activeTabs.map((t) => (
+              <div
+                key={t.sessionUuid}
+                onClick={() => {
+                  setActiveTabUuid(t.sessionUuid);
+                  setShowProfilesWhileActive(false);
+                }}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer shrink-0 ${
+                  !showProfilesWhileActive && t.sessionUuid === activeTabUuid
+                    ? "bg-blue-600/20 text-white border border-blue-500/40"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-transparent"
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                <span>{t.title}</span>
                 <button
-                  key={id}
-                  onClick={() => setViewMode(id)}
-                  className={`px-2.5 py-1 rounded ${
-                    viewMode === id ? "bg-blue-600/25 text-blue-300 font-medium" : "text-slate-400"
-                  }`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseTab(t);
+                  }}
+                  className="text-slate-500 hover:text-rose-400"
                 >
-                  {label}
+                  <X size={12} />
                 </button>
-              ))}
-            </div>
-            <span className="text-[11px] text-slate-500">{filtered.length}</span>
-          </div>
-
-          <div className="relative">
-            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search RDP profiles..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-            />
-          </div>
-
-          <div className="space-y-2 max-h-[460px] overflow-y-auto">
-            {filtered.length === 0 ? (
-              <div className="py-8 text-center text-slate-500">
-                {hosts.length === 0
-                  ? "No Windows hosts in inventory yet."
-                  : "No RDP profiles match this filter."}
               </div>
-            ) : (
-              filtered.map((p) => (
-                <div
-                  key={p.id}
-                  className="p-3 rounded-lg bg-[#070d19] border border-slate-800 space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-white">{p.name}</div>
-                      <div className="text-[11px] text-slate-400">
-                        {p.hostname || `host#${p.host_id}`} ({p.ip_address || "—"})
-                      </div>
-                    </div>
-                    <button
-                      onClick={async () => {
-                        await remoteApiFetch(`/api/rdp/profiles/${p.id}/favorite`, { method: "POST" });
-                        await onRefresh();
-                      }}
-                      className={p.is_favorite ? "text-amber-400" : "text-slate-600 hover:text-amber-400"}
-                    >
-                      <Star size={13} fill={p.is_favorite ? "currentColor" : "none"} />
-                    </button>
-                  </div>
-                  <div className="text-[11px] text-slate-400 font-mono">
-                    {p.domain ? `${p.domain}\\` : ""}{p.username} • :{p.rdp_port} • {p.resolution}
-                  </div>
-                  <div className="flex flex-wrap gap-1 text-[10px]">
-                    <span className={`px-1.5 py-0.5 rounded ${p.has_password ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-800 text-slate-400"}`}>
-                      {p.has_password ? "Password saved" : "Prompt login"}
-                    </span>
-                    {p.nla_enabled && (
-                      <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300">NLA</span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => handleTest(p)}
-                        disabled={busyId === `test-${p.id}`}
-                        title="Test TCP port reachability (not RDP auth)"
-                        className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-400"
-                      >
-                        {busyId === `test-${p.id}` ? <LoaderCircle size={12} className="animate-spin" /> : <Cable size={12} />}
-                      </button>
-                      <button onClick={() => openEdit(p)} title="Edit" className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">
-                        <Pencil size={12} />
-                      </button>
-                      <button
-                        onClick={async () => {
-                          await remoteApiFetch(`/api/rdp/profiles/${p.id}/duplicate`, { method: "POST" });
-                          await onRefresh();
-                        }}
-                        title="Duplicate"
-                        className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                      >
-                        <Copy size={12} />
-                      </button>
-                      <button
-                        onClick={() => setDeleteTarget(p)}
-                        title="Delete"
-                        className="p-1.5 rounded bg-slate-800 hover:bg-rose-500/20 text-rose-400"
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                    <button
-                      onClick={() => handleConnect(p)}
-                      disabled={busyId === `conn-${p.id}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-[11px] font-medium"
-                    >
-                      {busyId === `conn-${p.id}` && <LoaderCircle size={11} className="animate-spin" />}
-                      Connect
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
+            ))}
           </div>
-        </div>
-
-        {/* Multi-Session RDP Viewer */}
-        <div
-          className={
-            fullscreen
-              ? "fixed inset-0 z-50 bg-[#060b16] p-4 flex flex-col gap-2"
-              : "xl:col-span-8 rounded-xl bg-[#060b16] border border-slate-800/90 flex flex-col overflow-hidden"
-          }
-        >
-          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0b1324] border-b border-slate-800 overflow-x-auto">
-            <div className="flex items-center gap-1">
-              {activeTabs.length === 0 ? (
-                <span className="text-[11px] text-slate-500">No active RDP sessions</span>
-              ) : (
-                activeTabs.map((t) => (
-                  <div
-                    key={t.sessionUuid}
-                    onClick={() => setActiveTabUuid(t.sessionUuid)}
-                    className={`flex items-center gap-2 px-3 py-1 rounded-lg text-xs cursor-pointer shrink-0 ${
-                      t.sessionUuid === activeTabUuid
-                        ? "bg-[#060b16] text-white border border-slate-700"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                    <span>{t.title}</span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCloseTab(t);
-                      }}
-                      className="text-slate-500 hover:text-rose-400"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-            {activeTab && (
-              <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              onClick={() => setShowProfilesWhileActive((v) => !v)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
+            >
+              {showProfilesWhileActive ? "Back to Desktop" : "Manage Profiles"}
+            </button>
+            {activeTab && !showProfilesWhileActive && (
+              <>
                 <button
                   onClick={() => handleCloseTab(activeTab)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600/80 hover:bg-rose-600 text-white text-[11px]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white"
                 >
                   <Power size={12} /> Disconnect
                 </button>
                 <button
                   onClick={() => setFullscreen((v) => !v)}
-                  className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
                   title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
                 >
-                  {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                  {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                 </button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex-1 min-h-[460px] relative">
-            {activeTabs.length === 0 ? (
-              <div className="h-[460px] flex flex-col items-center justify-center text-slate-500 text-xs gap-2 p-6 text-center">
-                <Monitor size={28} className="text-slate-700" />
-                <p>Select a Windows RDP profile and click Connect to launch an isolated Guacamole HTML5 session.</p>
-                <p className="text-[11px] text-slate-600">
-                  Credentials are encrypted at rest and exchanged server-side using guacamole-auth-json (AES-128-CBC + HMAC-SHA256).
-                </p>
-              </div>
-            ) : (
-              activeTabs.map((t) => (
-                <iframe
-                  key={t.sessionUuid}
-                  src={t.clientUrl}
-                  title={`RDP ${t.title}`}
-                  allow="clipboard-read; clipboard-write; fullscreen"
-                  className={`w-full h-full min-h-[460px] bg-black border-0 ${
-                    t.sessionUuid === activeTabUuid ? "block" : "hidden"
-                  }`}
-                />
-              ))
+              </>
             )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* RDP Session History */}
-      <div className="rounded-xl bg-[#0b1324] border border-slate-800/80 p-4 space-y-2 text-xs">
-        <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-          RDP Session History ({sessions.length})
-        </h3>
-        <div className="overflow-x-auto max-h-56">
-          <table className="w-full text-left text-[11px]">
-            <thead className="text-slate-400 border-b border-slate-800">
-              <tr>
-                <th className="py-1.5 pr-3">Profile / Host</th>
-                <th className="py-1.5 pr-3">Status</th>
-                <th className="py-1.5 pr-3">Started</th>
-                <th className="py-1.5 pr-3">Duration</th>
-                <th className="py-1.5">Close Reason</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {sessions.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-4 text-center text-slate-500">
-                    No RDP sessions recorded yet.
-                  </td>
-                </tr>
-              ) : (
-                sessions.map((s) => (
-                  <tr key={s.session_uuid}>
-                    <td className="py-1.5 pr-3 text-slate-200">
-                      {s.profile_name || s.hostname || `host#${s.host_id}`}
-                    </td>
-                    <td className="py-1.5 pr-3">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] ${
-                          s.status === "active"
-                            ? "bg-emerald-500/15 text-emerald-300"
-                            : s.status === "failed"
-                            ? "bg-rose-500/15 text-rose-300"
-                            : "bg-slate-800 text-slate-300"
-                        }`}
-                      >
-                        {s.status}
-                      </span>
-                    </td>
-                    <td className="py-1.5 pr-3 text-slate-400">{formatRelativeTime(s.started_at)}</td>
-                    <td className="py-1.5 pr-3 font-mono text-slate-400">
-                      {formatDuration(s.duration_seconds)}
-                    </td>
-                    <td className="py-1.5 text-slate-500">{s.close_reason || "—"}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Add/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
-          <form
-            onSubmit={handleSave}
-            className="w-full max-w-lg bg-[#0b1324] border border-slate-800 rounded-2xl p-6 space-y-3 text-xs my-8"
-          >
-            <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold text-white">
-                {editing ? "Edit Windows RDP Profile" : "Add Windows RDP Profile"}
-              </h3>
-              <button type="button" onClick={() => setShowModal(false)} className="text-slate-400">
-                <X size={16} />
+      {/* Full-Width Remote Desktop Viewer (hidden when browsing profiles so iframes stay alive!) */}
+      <div
+        className={
+          showingViewer
+            ? fullscreen
+              ? "fixed inset-0 z-50 bg-black flex flex-col"
+              : "rounded-xl overflow-hidden border border-slate-800 bg-black h-[calc(100vh-290px)] min-h-[520px] flex flex-col"
+            : "hidden"
+        }
+      >
+        {fullscreen && activeTab && (
+          <div className="flex items-center justify-between px-4 py-2 bg-[#0c1526] border-b border-slate-800 text-xs">
+            <span className="text-white font-semibold">{activeTab.title} ({activeTab.hostname})</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => handleCloseTab(activeTab)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"
+              >
+                <Power size={12} /> Disconnect
+              </button>
+              <button
+                onClick={() => setFullscreen(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 text-slate-200"
+              >
+                <Minimize2 size={13} /> Exit Fullscreen
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          </div>
+        )}
+        <div className="flex-1 min-h-0">
+          {activeTabs.map((t) => (
+            <iframe
+              key={t.sessionUuid}
+              src={t.clientUrl}
+              title={`RDP ${t.title}`}
+              allow="clipboard-read; clipboard-write; fullscreen"
+              className={`w-full h-full border-0 bg-black ${
+                t.sessionUuid === activeTabUuid ? "block" : "hidden"
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Full-Width Windows RDP Profiles Table */}
+      {!showingViewer && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="relative flex-1 max-w-sm">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search Windows RDP profiles..."
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-[#0c1526] border border-slate-800 text-white"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-lg bg-[#0c1526] border border-slate-800 p-0.5 text-xs">
+                {(
+                  [
+                    ["all", "All"],
+                    ["favorites", "Favourites"],
+                    ["recent", "Recent"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setViewMode(id)}
+                    className={`px-3 py-1.5 rounded-md ${
+                      viewMode === id ? "bg-blue-600/20 text-blue-300 font-medium" : "text-slate-400"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={async () => {
+                  await onRefresh();
+                  await loadSessions();
+                }}
+                className="p-2 rounded-lg bg-[#0c1526] border border-slate-800 text-slate-300 hover:bg-slate-800"
+                title="Refresh"
+              >
+                <RefreshCw size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#08101f] text-slate-400 uppercase text-[11px] border-b border-slate-800">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Profile</th>
+                    <th className="py-3 px-4 font-medium">Windows Host</th>
+                    <th className="py-3 px-4 font-medium">Account</th>
+                    <th className="py-3 px-4 font-medium">Display &amp; Security</th>
+                    <th className="py-3 px-4 font-medium">Last Used</th>
+                    <th className="py-3 px-4 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                        <Monitor size={24} className="mx-auto mb-2 text-slate-700" />
+                        {hosts.length === 0
+                          ? "No Windows hosts found in inventory yet."
+                          : "No RDP profiles match this filter."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-800/25">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              onClick={async () => {
+                                await remoteApiFetch(`/api/rdp/profiles/${p.id}/favorite`, { method: "POST" });
+                                await onRefresh();
+                              }}
+                              className={p.is_favorite ? "text-amber-400" : "text-slate-600 hover:text-amber-400"}
+                            >
+                              <Star size={15} fill={p.is_favorite ? "currentColor" : "none"} />
+                            </button>
+                            <span className="text-[13px] font-semibold text-white">{p.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="text-slate-200 font-medium">{p.hostname || `host#${p.host_id}`}</div>
+                          <div className="text-[11px] text-slate-400 font-mono">{p.ip_address || "—"}:{p.rdp_port}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-mono text-slate-200">
+                            {p.domain ? `${p.domain}\\` : ""}{p.username}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {p.has_password ? "Password saved" : "Prompt at sign-in"}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="text-slate-300">{p.resolution} • {p.color_depth}-bit</div>
+                          <div className="text-[11px] text-slate-400">
+                            {p.nla_enabled ? "NLA" : "Any security"}
+                            {p.clipboard_enabled ? " • Clipboard" : ""}
+                            {p.file_transfer_enabled ? " • Drive" : ""}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-400">
+                          {formatRelativeTime(p.last_connected_at)}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => handleConnect(p)}
+                              disabled={busyId === `conn-${p.id}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-medium"
+                            >
+                              {busyId === `conn-${p.id}` ? <LoaderCircle size={13} className="animate-spin" /> : <Monitor size={13} />}
+                              Connect
+                            </button>
+                            <button
+                              onClick={() => handleTestTcp(p)}
+                              disabled={busyId === `tcp-${p.id}`}
+                              title="TCP port check only (does not test RDP login)"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300"
+                            >
+                              {busyId === `tcp-${p.id}` ? <LoaderCircle size={13} className="animate-spin" /> : <Cable size={13} />}
+                              TCP
+                            </button>
+                            <button onClick={() => openEdit(p)} title="Edit" className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              onClick={async () => {
+                                await remoteApiFetch(`/api/rdp/profiles/${p.id}/duplicate`, { method: "POST" });
+                                await onRefresh();
+                              }}
+                              title="Duplicate"
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                            >
+                              <Copy size={13} />
+                            </button>
+                            <button onClick={() => setDeleteTarget(p)} title="Delete" className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400">
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible RDP Session History */}
+      {showHistory && (
+        <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden text-xs">
+          <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
+              RDP Session History ({sessions.length})
+            </h3>
+            <button onClick={loadSessions} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 text-slate-300">
+              <RefreshCw size={12} /> Refresh
+            </button>
+          </div>
+          <div className="overflow-x-auto max-h-56">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th className="py-2 px-4">Profile / Host</th>
+                  <th className="py-2 px-4">Status</th>
+                  <th className="py-2 px-4">Started</th>
+                  <th className="py-2 px-4">Duration</th>
+                  <th className="py-2 px-4">Close Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {sessions.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                      No RDP sessions recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  sessions.map((s) => (
+                    <tr key={s.session_uuid}>
+                      <td className="py-2 px-4 text-slate-200">{s.profile_name || s.hostname || `host#${s.host_id}`}</td>
+                      <td className="py-2 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] ${
+                            s.status === "active"
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : s.status === "failed"
+                              ? "bg-rose-500/15 text-rose-300"
+                              : "bg-slate-800 text-slate-300"
+                          }`}
+                        >
+                          {s.status}
+                        </span>
+                      </td>
+                      <td className="py-2 px-4 text-slate-400">{formatRelativeTime(s.started_at)}</td>
+                      <td className="py-2 px-4 font-mono text-slate-400">{formatDuration(s.duration_seconds)}</td>
+                      <td className="py-2 px-4 text-slate-400">{s.close_reason || "—"}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Add/Edit RDP Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSave}
+            className="w-full max-w-lg bg-[#0c1526] border border-slate-700 rounded-2xl p-6 space-y-4 text-xs my-8"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold text-white">
+                {editing ? "Edit Windows RDP Profile" : "New Windows RDP Profile"}
+              </h3>
+              <button type="button" onClick={() => setShowModal(false)} className="text-slate-400"><X size={18} /></button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Profile Name</label>
-                <input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                />
+                <label className="block text-slate-300 mb-1 font-medium">Profile Name</label>
+                <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Windows Host</label>
-                <select
-                  value={hostId}
-                  onChange={(e) => setHostId(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                >
+                <label className="block text-slate-300 mb-1 font-medium">Windows Host</label>
+                <select value={hostId} onChange={(e) => setHostId(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
                   {hosts.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.hostname} ({h.ip_address})
-                    </option>
+                    <option key={h.id} value={h.id}>{h.hostname} ({h.ip_address})</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">RDP Port</label>
-                <input
-                  required
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={rdpPort}
-                  onChange={(e) => setRdpPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                />
+                <label className="block text-slate-300 mb-1 font-medium">RDP Port</label>
+                <input required type="number" min={1} max={65535} value={rdpPort} onChange={(e) => setRdpPort(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Username</label>
-                <input
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                />
+                <label className="block text-slate-300 mb-1 font-medium">Username</label>
+                <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Domain (optional)</label>
-                <input
-                  value={domain}
-                  onChange={(e) => setDomain(e.target.value)}
-                  placeholder="CORP"
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                />
+                <label className="block text-slate-300 mb-1 font-medium">Domain (optional)</label>
+                <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="CORP" className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Password{" "}
-                  {editing?.has_password && (
-                    <span className="text-emerald-400">(saved — leave blank to keep)</span>
-                  )}
+                <label className="block text-slate-300 mb-1 font-medium">
+                  Password {editing?.has_password && <span className="text-emerald-400 font-normal">(saved — leave blank to keep)</span>}
                 </label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Leave blank to prompt at Windows sign-in"
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                />
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to prompt at Windows sign-in" className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Resolution</label>
-                <select
-                  value={resolution}
-                  onChange={(e) => setResolution(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                >
+                <label className="block text-slate-300 mb-1 font-medium">Resolution</label>
+                <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
                   <option value="1280x720">1280x720</option>
                   <option value="1366x768">1366x768</option>
                   <option value="1600x900">1600x900</option>
@@ -679,12 +784,8 @@ export function WindowsRdpTab({
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Color Depth</label>
-                <select
-                  value={colorDepth}
-                  onChange={(e) => setColorDepth(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
-                >
+                <label className="block text-slate-300 mb-1 font-medium">Color Depth</label>
+                <select value={colorDepth} onChange={(e) => setColorDepth(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
                   <option value={16}>16-bit</option>
                   <option value={24}>24-bit</option>
                   <option value={32}>32-bit</option>
@@ -692,49 +793,33 @@ export function WindowsRdpTab({
               </div>
             </div>
             <div className="flex flex-wrap gap-4 pt-1 text-slate-300">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={nlaEnabled} onChange={(e) => setNlaEnabled(e.target.checked)} />
-                Require NLA
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={clipboardEnabled} onChange={(e) => setClipboardEnabled(e.target.checked)} />
-                Clipboard sharing
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={fileTransferEnabled} onChange={(e) => setFileTransferEnabled(e.target.checked)} />
-                File transfer
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input type="checkbox" checked={isFavorite} onChange={(e) => setIsFavorite(e.target.checked)} />
-                Favourite
-              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={nlaEnabled} onChange={(e) => setNlaEnabled(e.target.checked)} />Require NLA</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={clipboardEnabled} onChange={(e) => setClipboardEnabled(e.target.checked)} />Clipboard</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={fileTransferEnabled} onChange={(e) => setFileTransferEnabled(e.target.checked)} />File Transfer</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={isFavorite} onChange={(e) => setIsFavorite(e.target.checked)} />Favourite</label>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
               <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
-                {editing ? "Save Changes" : "Create Profile"}
-              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">{editing ? "Save Changes" : "Create Profile"}</button>
             </div>
           </form>
         </div>
       )}
 
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0b1324] border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-white">Delete RDP Profile</h3>
-            <p className="text-slate-400">
-              Delete <span className="text-white font-semibold">{deleteTarget.name}</span> and its encrypted password?
-            </p>
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
+            <h3 className="text-base font-bold text-white">Delete RDP Profile</h3>
+            <p className="text-slate-400 text-sm">Delete <span className="text-white font-semibold">{deleteTarget.name}</span> and its stored password?</p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
               <button
                 onClick={async () => {
                   await remoteApiFetch(`/api/rdp/profiles/${deleteTarget.id}`, { method: "DELETE" });
                   setDeleteTarget(null);
                   await onRefresh();
                 }}
-                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-medium"
+                className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold"
               >
                 Delete
               </button>

@@ -1,0 +1,13 @@
+# Copy this file to guacamole/guacamole.properties (never commit the real file)
+guacd-hostname: guacd
+guacd-port: 4822
+
+# REQUIRED: exact 32-hex-character (128-bit) key matching GUACAMOLE_JSON_SECRET_KEY in backend/.env
+# Generate with: openssl rand -hex 16
+json-secret-key: REPLACE_WITH_32_HEX_CHARS
+
+# Ensure the encrypted JSON auth extension takes priority
+extension-priority: json
+
+# Session timeout in minutes
+api-session-timeout: 60

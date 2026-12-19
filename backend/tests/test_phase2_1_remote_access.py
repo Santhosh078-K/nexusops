@@ -949,11 +949,281 @@ def test_guacamole_auth_json_crypto_and_rdp_lifecycle(real_ssh_env, monkeypatch)
     assert conn_params["disable-copy"] == "true"
     assert conn_params["password"] == "RdpSecret!99"
 
-    # Session appears in history and closes cleanly
+    # Session appears in history and closes cleanly (also verify token_revoked via mocked DELETE)
     sess_uuid = data["session_uuid"]
     sess_list = c.get("/api/rdp/sessions", headers=h1).json()["items"]
     assert any(s["session_uuid"] == sess_uuid and s["status"] == "active" for s in sess_list)
     assert c.post(f"/api/rdp/sessions/{sess_uuid}/close", headers=h2).status_code == 403
-    assert c.post(f"/api/rdp/sessions/{sess_uuid}/close", headers=h1).status_code == 200
+
+    mock_del_resp = MagicMock()
+    mock_del_resp.status_code = 204
+    mock_del_client = AsyncMock()
+    mock_del_client.delete.return_value = mock_del_resp
+    mock_cm_del = MagicMock()
+    mock_cm_del.__aenter__ = AsyncMock(return_value=mock_del_client)
+    mock_cm_del.__aexit__ = AsyncMock(return_value=False)
+    with patch("app.services.guacamole_service.httpx.AsyncClient", return_value=mock_cm_del):
+        close_res = c.post(f"/api/rdp/sessions/{sess_uuid}/close", headers=h1)
+    assert close_res.status_code == 200
+    assert close_res.json()["token_revoked"] is True
+    assert mock_del_client.delete.call_args.args[0].endswith("/api/tokens/guac-tok-xyz")
+
+    # TCP-only test explicitly distinguishes TCP reachability from RDP auth
+    with patch("app.api.rdp.test_tcp_connectivity", return_value=(True, "TCP 3389 OK")):
+        tcp_res = c.post(f"/api/rdp/profiles/{rid}/test", headers=h1)
+    assert tcp_res.status_code == 200
+    assert tcp_res.json()["tcp_reachable"] is True
+    assert tcp_res.json()["rdp_auth_verified"] is False
+    assert tcp_res.json()["check_level"] == "tcp_only"
 
     assert c.delete(f"/api/rdp/profiles/{rid}", headers=h1).status_code == 204
+
+
+def test_resize_protocol_strict_startup_recovery_sftp_cleanup_tunnel_conflicts_and_gateway_health(
+    real_ssh_env, monkeypatch
+):
+    from app.services.terminal_service import (
+        parse_resize_message,
+        recover_stale_remote_access_state,
+        sanitize_sftp_filename,
+    )
+
+    # 1. Strict resize protocol parser
+    assert parse_resize_message('{"resize":{"cols":120,"rows":32}}') == (120, 32)
+    assert parse_resize_message('{"resize":{"cols":500,"rows":2}}') == (400, 5)
+    assert parse_resize_message('{"resize":{"cols":120,"rows":32},"extra":1}') is None
+    assert parse_resize_message('{"resize":{"cols":"120","rows":32}}') is None
+    assert parse_resize_message('{"resize":{"cols":true,"rows":32}}') is None
+    assert parse_resize_message('echo \'{"resize":{"cols":120,"rows":32}}\'') is None
+
+    # Filename sanitization for Content-Disposition
+    assert "\r" not in sanitize_sftp_filename('evil\r\n"name.txt')
+    assert '"' not in sanitize_sftp_filename('evil\r\n"name.txt')
+
+    c = real_ssh_env["client"]
+    h1 = real_ssh_env["admin1_headers"]
+    hid = real_ssh_env["linux_host_id"]
+    win_id = real_ssh_env["win_host_id"]
+    ssh_port = real_ssh_env["ssh_port"]
+    echo_port = real_ssh_env["echo_port"]
+    sftp_root: Path = real_ssh_env["sftp_root"]
+
+    # 2. Remote access health endpoint returns real counts
+    rh = c.get("/api/terminal/health", headers=h1)
+    assert rh.status_code == 200
+    assert rh.json()["total_linux_hosts"] >= 1
+    assert rh.json()["verified_linux_hosts"] >= 1
+
+    # 3. Initial cols/rows + literal JSON shell input echoed (not swallowed as resize)
+    p_res = c.post(
+        "/api/terminal/profiles",
+        headers=h1,
+        json={
+            "name": "P21-StrictProto",
+            "host_id": hid,
+            "ssh_username": "p21user",
+            "ssh_port": ssh_port,
+            "auth_method": "password",
+            "password": "StrongSshPass!42",
+        },
+    )
+    assert p_res.status_code == 201
+    pid = p_res.json()["id"]
+
+    conn = c.post(f"/api/terminal/profiles/{pid}/connect", headers=h1)
+    su, tk = conn.json()["session_uuid"], conn.json()["ws_ticket"]
+    with c.websocket_connect(
+        f"/ws/terminal/{su}?ticket={tk}&cols=95&rows=28",
+        headers={"origin": "http://localhost:5173"},
+    ) as ws:
+        assert "Connected to" in ws.receive_text()
+        literal = 'echo \'{"resize":{"cols":80,"rows":24}}\'\n'
+        ws.send_text(literal)
+        collected = ""
+        for _ in range(10):
+            collected += ws.receive_text()
+            if 'ECHO:echo \'{"resize":{"cols":80,"rows":24}}\'' in collected:
+                break
+        assert 'ECHO:echo \'{"resize":{"cols":80,"rows":24}}\'' in collected
+
+    # 4. SFTP upload exceeding limit returns 413 AND removes partial remote file
+    settings = get_settings()
+    orig_max = settings.SFTP_MAX_UPLOAD_BYTES
+    monkeypatch.setattr(settings, "SFTP_MAX_UPLOAD_BYTES", 16)
+    try:
+        too_big = c.post(
+            f"/api/terminal/sftp/{hid}/upload?remote_path=/oversized.bin&profile_id={pid}",
+            headers=h1,
+            files={"file": ("oversized.bin", b"X" * 64, "application/octet-stream")},
+        )
+        assert too_big.status_code == 413
+        assert not (sftp_root / "oversized.bin").exists()
+    finally:
+        monkeypatch.setattr(settings, "SFTP_MAX_UPLOAD_BYTES", orig_max)
+
+    # Streaming download includes Content-Length and nosniff headers
+    ok_up = c.post(
+        f"/api/terminal/sftp/{hid}/upload?remote_path=/stream_test.txt&profile_id={pid}",
+        headers=h1,
+        files={"file": ("stream_test.txt", b"streamed-bytes", "text/plain")},
+    )
+    assert ok_up.status_code == 200
+    dl = c.get(f"/api/terminal/sftp/{hid}/download?path=/stream_test.txt&profile_id={pid}", headers=h1)
+    assert dl.status_code == 200
+    assert dl.content == b"streamed-bytes"
+    assert dl.headers.get("content-length") == str(len(b"streamed-bytes"))
+    assert dl.headers.get("x-content-type-options") == "nosniff"
+    c.post(
+        f"/api/terminal/sftp/{hid}/delete",
+        headers=h1,
+        json={"path": "/stream_test.txt", "confirmed": True, "profile_id": pid},
+    )
+
+    # 5. Tunnel port conflict (409) & edit rules (409 when active, 200 when stopped)
+    shared_port = _free_port()
+    tp1 = c.post(
+        "/api/terminal/tunnels/profiles",
+        headers=h1,
+        json={
+            "name": "P21-Conflict-1",
+            "host_id": hid,
+            "profile_id": pid,
+            "ssh_username": "p21user",
+            "ssh_port": ssh_port,
+            "tunnel_type": "local",
+            "bind_address": "127.0.0.1",
+            "listen_port": shared_port,
+            "target_host": "127.0.0.1",
+            "target_port": echo_port,
+        },
+    )
+    tp2 = c.post(
+        "/api/terminal/tunnels/profiles",
+        headers=h1,
+        json={
+            "name": "P21-Conflict-2",
+            "host_id": hid,
+            "profile_id": pid,
+            "ssh_username": "p21user",
+            "ssh_port": ssh_port,
+            "tunnel_type": "local",
+            "bind_address": "127.0.0.1",
+            "listen_port": shared_port,
+            "target_host": "127.0.0.1",
+            "target_port": echo_port,
+        },
+    )
+    t1_id, t2_id = tp1.json()["id"], tp2.json()["id"]
+    assert c.post(f"/api/terminal/tunnels/profiles/{t1_id}/start", headers=h1).status_code == 200
+    assert c.post(f"/api/terminal/tunnels/profiles/{t2_id}/start", headers=h1).status_code == 409
+    assert (
+        c.put(
+            f"/api/terminal/tunnels/profiles/{t1_id}",
+            headers=h1,
+            json={
+                "name": "P21-Conflict-1",
+                "host_id": hid,
+                "profile_id": pid,
+                "ssh_username": "p21user",
+                "ssh_port": ssh_port,
+                "tunnel_type": "local",
+                "bind_address": "127.0.0.1",
+                "listen_port": shared_port,
+                "target_host": "127.0.0.1",
+                "target_port": echo_port,
+            },
+        ).status_code
+        == 409
+    )
+    assert c.post(f"/api/terminal/tunnels/profiles/{t1_id}/stop", headers=h1).status_code == 200
+    upd_tp = c.put(
+        f"/api/terminal/tunnels/profiles/{t1_id}",
+        headers=h1,
+        json={
+            "name": "P21-Conflict-1-Renamed",
+            "host_id": hid,
+            "profile_id": pid,
+            "ssh_username": "p21user",
+            "ssh_port": ssh_port,
+            "tunnel_type": "local",
+            "bind_address": "127.0.0.1",
+            "listen_port": _free_port(),
+            "target_host": "127.0.0.1",
+            "target_port": echo_port,
+        },
+    )
+    assert upd_tp.status_code == 200
+    assert upd_tp.json()["name"] == "P21-Conflict-1-Renamed"
+
+    # 6. Startup recovery cleans stale terminal, tunnel, and RDP records
+    db = SessionLocal()
+    try:
+        stale_sess = RemoteTerminalSession(
+            session_uuid="stale-term-p21",
+            host_id=hid,
+            user_id=real_ssh_env["admin1_id"],
+            ssh_username="p21user",
+            ssh_port=ssh_port,
+            status="active",
+        )
+        stale_rdp = RdpSession(
+            session_uuid="stale-rdp-p21",
+            host_id=win_id,
+            user_id=real_ssh_env["admin1_id"],
+            guacamole_connection_id="stale-conn",
+            status="active",
+        )
+        tp_row = db.query(SshTunnelProfile).filter(SshTunnelProfile.id == t1_id).first()
+        tp_row.status = "active"
+        tp_row.active_tunnel_id = "orphan-tid"
+        db.add_all([stale_sess, stale_rdp])
+        db.commit()
+
+        rec = recover_stale_remote_access_state(db)
+        assert rec["terminal_sessions"] >= 1
+        assert rec["tunnel_profiles"] >= 1
+        assert rec["rdp_sessions"] >= 1
+
+        db.expire_all()
+        assert db.query(RemoteTerminalSession).filter_by(session_uuid="stale-term-p21").first().status == "failed"
+        assert db.query(RdpSession).filter_by(session_uuid="stale-rdp-p21").first().status == "closed"
+        assert db.query(SshTunnelProfile).filter_by(id=t1_id).first().status == "stopped"
+    finally:
+        db.close()
+
+    # 7. Guacamole gateway health probe (unconfigured, internal hostname warning, ready)
+    monkeypatch.setattr(settings, "GUACAMOLE_URL", "")
+    monkeypatch.setattr(settings, "GUACAMOLE_PUBLIC_URL", "")
+    monkeypatch.setattr(settings, "GUACAMOLE_JSON_SECRET_KEY", "")
+    unconf = c.get("/api/rdp/gateway/health", headers=h1)
+    assert unconf.status_code == 200
+    assert unconf.json()["api_tokens_status"] == "unconfigured"
+
+    hex_key = "00112233445566778899aabbccddeeff"
+    monkeypatch.setattr(settings, "GUACAMOLE_URL", "http://127.0.0.1:8088/guacamole")
+    monkeypatch.setattr(settings, "GUACAMOLE_PUBLIC_URL", "http://guacamole:8080/guacamole")
+    monkeypatch.setattr(settings, "GUACAMOLE_JSON_SECRET_KEY", hex_key)
+
+    mock_get_resp = MagicMock(status_code=200)
+    mock_tok_resp = MagicMock(status_code=403)
+    mock_hc = AsyncMock()
+    mock_hc.get.return_value = mock_get_resp
+    mock_hc.post.return_value = mock_tok_resp
+    mock_cm = MagicMock()
+    mock_cm.__aenter__ = AsyncMock(return_value=mock_hc)
+    mock_cm.__aexit__ = AsyncMock(return_value=False)
+    with patch("app.services.guacamole_service.httpx.AsyncClient", return_value=mock_cm):
+        gh_internal = c.get("/api/rdp/gateway/health", headers=h1).json()
+    assert gh_internal["reachable"] is True
+    assert gh_internal["api_tokens_status"] == "ready"
+    assert gh_internal["public_url_browser_safe"] is False
+
+    monkeypatch.setattr(settings, "GUACAMOLE_PUBLIC_URL", "https://nexusops.lan/guacamole")
+    with patch("app.services.guacamole_service.httpx.AsyncClient", return_value=mock_cm):
+        gh_ok = c.get("/api/rdp/gateway/health", headers=h1).json()
+    assert gh_ok["public_url_browser_safe"] is True
+    assert gh_ok["error"] is None
+
+    c.delete(f"/api/terminal/tunnels/profiles/{t1_id}", headers=h1)
+    c.delete(f"/api/terminal/tunnels/profiles/{t2_id}", headers=h1)
+    c.delete(f"/api/terminal/profiles/{pid}", headers=h1)

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
-  ArrowLeftRight,
+  ArrowRight,
   CheckCircle2,
   LoaderCircle,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
+  Shield,
   Square,
   Trash2,
   X,
@@ -23,10 +25,25 @@ import {
 interface TunnelsTabProps {
   hosts: LinuxHost[];
   profiles: SshProfile[];
+  createTrigger?: number;
   onActiveCountChange: (count: number) => void;
 }
 
-export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabProps) {
+const TUNNEL_HELP: Record<"local" | "remote" | "dynamic", string> = {
+  local:
+    "Forwards a loopback port on the NexusOps control node through SSH to a destination reachable from the remote host (ssh -L).",
+  remote:
+    "Listens on a loopback port on the remote SSH host and forwards traffic back to a destination reachable from the control node (ssh -R).",
+  dynamic:
+    "Starts a loopback SOCKS5 proxy on the NexusOps control node that routes client connections through the SSH host (ssh -D).",
+};
+
+export function TunnelsTab({
+  hosts,
+  profiles,
+  createTrigger = 0,
+  onActiveCountChange,
+}: TunnelsTabProps) {
   const verifiedHosts = hosts.filter((h) => h.fingerprint_verified);
   const [tunnelProfiles, setTunnelProfiles] = useState<TunnelProfile[]>([]);
   const [activeTunnels, setActiveTunnels] = useState<ActiveTunnel[]>([]);
@@ -34,6 +51,7 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [showModal, setShowModal] = useState(false);
+  const [editing, setEditing] = useState<TunnelProfile | null>(null);
   const [name, setName] = useState("");
   const [hostId, setHostId] = useState<number>(verifiedHosts[0]?.id ?? hosts[0]?.id ?? 0);
   const [profileId, setProfileId] = useState<string>("");
@@ -64,28 +82,73 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
     loadAll();
   }, [loadAll]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreate = () => {
+    setEditing(null);
+    setName("");
+    setHostId(verifiedHosts[0]?.id ?? hosts[0]?.id ?? 0);
+    setProfileId("");
+    setSshUser("ansible");
+    setSshPort(22);
+    setTunnelType("local");
+    setBindAddress("127.0.0.1");
+    setListenPort(15432);
+    setTargetHost("127.0.0.1");
+    setTargetPort(5432);
+    setShowModal(true);
+  };
+
+  useEffect(() => {
+    if (createTrigger > 0 && hosts.length > 0) {
+      openCreate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createTrigger]);
+
+  const openEdit = (tp: TunnelProfile) => {
+    setEditing(tp);
+    setName(tp.name);
+    setHostId(tp.host_id);
+    setProfileId(tp.profile_id ? String(tp.profile_id) : "");
+    setSshUser(tp.ssh_username);
+    setSshPort(tp.ssh_port);
+    setTunnelType(tp.tunnel_type);
+    setBindAddress(tp.bind_address === "localhost" ? "localhost" : "127.0.0.1");
+    setListenPort(tp.listen_port);
+    setTargetHost(tp.target_host || "127.0.0.1");
+    setTargetPort(tp.target_port || 5432);
+    setShowModal(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
+    const body = {
+      name: name.trim(),
+      host_id: hostId,
+      profile_id: profileId ? Number(profileId) : null,
+      ssh_username: sshUser.trim(),
+      ssh_port: sshPort,
+      tunnel_type: tunnelType,
+      bind_address: bindAddress,
+      listen_port: listenPort,
+      target_host: tunnelType === "dynamic" ? null : targetHost.trim(),
+      target_port: tunnelType === "dynamic" ? null : targetPort,
+    };
     try {
-      await remoteApiFetch("/api/terminal/tunnels/profiles", {
-        method: "POST",
-        body: JSON.stringify({
-          name: name.trim(),
-          host_id: hostId,
-          profile_id: profileId ? Number(profileId) : null,
-          ssh_username: sshUser.trim(),
-          ssh_port: sshPort,
-          tunnel_type: tunnelType,
-          bind_address: bindAddress,
-          listen_port: listenPort,
-          target_host: tunnelType === "dynamic" ? null : targetHost.trim(),
-          target_port: tunnelType === "dynamic" ? null : targetPort,
-        }),
-      });
+      if (editing) {
+        await remoteApiFetch(`/api/terminal/tunnels/profiles/${editing.id}`, {
+          method: "PUT",
+          body: JSON.stringify(body),
+        });
+        setNotice({ type: "ok", text: `Updated tunnel "${name.trim()}".` });
+      } else {
+        await remoteApiFetch("/api/terminal/tunnels/profiles", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        setNotice({ type: "ok", text: `Saved tunnel "${name.trim()}".` });
+      }
       setShowModal(false);
-      setName("");
-      setNotice({ type: "ok", text: "Tunnel profile saved." });
       await loadAll();
     } catch (err: any) {
       setNotice({ type: "err", text: err.message });
@@ -97,7 +160,7 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
     setNotice(null);
     try {
       await remoteApiFetch(`/api/terminal/tunnels/profiles/${tp.id}/start`, { method: "POST" });
-      setNotice({ type: "ok", text: `Tunnel "${tp.name}" started.` });
+      setNotice({ type: "ok", text: `Tunnel "${tp.name}" is now listening on ${tp.bind_address}:${tp.listen_port}.` });
       await loadAll();
     } catch (err: any) {
       setNotice({ type: "err", text: err.message });
@@ -111,19 +174,7 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
     setBusyId(`stop-${tp.id}`);
     try {
       await remoteApiFetch(`/api/terminal/tunnels/profiles/${tp.id}/stop`, { method: "POST" });
-      setNotice({ type: "ok", text: `Tunnel "${tp.name}" stopped.` });
-      await loadAll();
-    } catch (err: any) {
-      setNotice({ type: "err", text: err.message });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleStopActive = async (tid: string) => {
-    setBusyId(`act-${tid}`);
-    try {
-      await remoteApiFetch(`/api/terminal/tunnels/${tid}/stop`, { method: "POST" });
+      setNotice({ type: "ok", text: `Stopped tunnel "${tp.name}".` });
       await loadAll();
     } catch (err: any) {
       setNotice({ type: "err", text: err.message });
@@ -137,27 +188,22 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-white">SSH Port Forwarding &amp; Tunnels</h2>
-          <p className="text-xs text-slate-400">
-            Real AsyncSSH local, remote, and dynamic SOCKS tunnels bound strictly to loopback interfaces.
-          </p>
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          <Shield size={14} className="text-emerald-400" />
+          All listeners bind strictly to loopback (<span className="font-mono text-slate-300">127.0.0.1</span> /{" "}
+          <span className="font-mono text-slate-300">localhost</span>).
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => {
-              setHostId(verifiedHosts[0]?.id ?? hosts[0]?.id ?? 0);
-              setProfileId("");
-              setShowModal(true);
-            }}
+            onClick={openCreate}
             disabled={hosts.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white text-xs font-medium border border-slate-700"
           >
-            <Plus size={14} /> New Tunnel Profile
+            <Plus size={14} /> Add Tunnel
           </button>
           <button
             onClick={loadAll}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs border border-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0c1526] hover:bg-slate-800 text-slate-200 text-xs border border-slate-800"
           >
             <RefreshCw size={13} /> Refresh
           </button>
@@ -166,7 +212,7 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
 
       {notice && (
         <div
-          className={`flex items-center justify-between gap-2 p-3 rounded-xl border text-xs ${
+          className={`flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl border text-xs ${
             notice.type === "ok"
               ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
               : "bg-rose-500/10 border-rose-500/30 text-rose-300"
@@ -176,64 +222,70 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
             {notice.type === "ok" ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
             {notice.text}
           </span>
-          <button onClick={() => setNotice(null)}><X size={13} /></button>
+          <button onClick={() => setNotice(null)}><X size={14} /></button>
         </div>
       )}
 
-      {/* Saved Tunnel Profiles */}
-      <div className="rounded-xl bg-[#0b1324] border border-slate-800/80 overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-slate-800 text-xs font-semibold text-white">
-          Saved Tunnel Profiles
-        </div>
+      <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#070d19] text-slate-400 uppercase text-[10px] border-b border-slate-800">
+            <thead className="bg-[#08101f] text-slate-400 uppercase text-[11px] border-b border-slate-800">
               <tr>
-                <th className="py-2 px-3">Name</th>
-                <th className="py-2 px-3">Host</th>
-                <th className="py-2 px-3">Type</th>
-                <th className="py-2 px-3">Mapping</th>
-                <th className="py-2 px-3">Status</th>
-                <th className="py-2 px-3">Last Started</th>
-                <th className="py-2 px-3 text-right">Actions</th>
+                <th className="py-3 px-4 font-medium">Tunnel</th>
+                <th className="py-3 px-4 font-medium">Type</th>
+                <th className="py-3 px-4 font-medium">Forwarding Path</th>
+                <th className="py-3 px-4 font-medium">SSH Jump Host</th>
+                <th className="py-3 px-4 font-medium">Status</th>
+                <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
               {tunnelProfiles.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500">
-                    No saved tunnel profiles yet.
+                  <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                    No SSH tunnel profiles configured yet. Click Add Tunnel to create one.
                   </td>
                 </tr>
               ) : (
                 tunnelProfiles.map((tp) => {
                   const isRunning = activeTunnels.some((a) => a.tunnel_profile_id === tp.id);
+                  const typeLabel =
+                    tp.tunnel_type === "local"
+                      ? "Local (-L)"
+                      : tp.tunnel_type === "remote"
+                      ? "Remote (-R)"
+                      : "Dynamic (-D)";
                   return (
                     <tr key={tp.id} className="hover:bg-slate-800/25">
-                      <td className="py-2.5 px-3 font-semibold text-white">{tp.name}</td>
-                      <td className="py-2.5 px-3 text-slate-300">
-                        {tp.hostname || `host#${tp.host_id}`}
-                        <span className="text-[10px] text-slate-500 block font-mono">
+                      <td className="py-3.5 px-4">
+                        <div className="text-[13px] font-semibold text-white">{tp.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          Last started: {formatRelativeTime(tp.last_started_at)}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-blue-300 font-medium text-[11px]">
+                          {typeLabel}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono text-slate-200">
+                        <span className="inline-flex items-center gap-1.5">
+                          {tp.bind_address}:{tp.listen_port}
+                          <ArrowRight size={12} className="text-slate-500" />
+                          {tp.tunnel_type === "dynamic"
+                            ? "SOCKS5 proxy"
+                            : `${tp.target_host}:${tp.target_port}`}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="text-slate-200">{tp.hostname || `host#${tp.host_id}`}</div>
+                        <div className="text-[11px] font-mono text-slate-400">
                           {tp.ssh_username}:{tp.ssh_port}
-                        </span>
+                        </div>
                       </td>
-                      <td className="py-2.5 px-3">
-                        <span className="px-2 py-0.5 rounded bg-slate-800 text-blue-300 text-[10px] uppercase">
-                          {tp.tunnel_type}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-300">
-                        {tp.bind_address}:{tp.listen_port}
-                        {tp.tunnel_type !== "dynamic" && (
-                          <>
-                            <ArrowLeftRight size={10} className="inline mx-1.5 text-slate-500" />
-                            {tp.target_host}:{tp.target_port}
-                          </>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-3.5 px-4">
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-medium ${
+                          className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium ${
                             isRunning
                               ? "bg-emerald-500/15 text-emerald-300"
                               : tp.status === "failed"
@@ -241,42 +293,52 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
                               : "bg-slate-800 text-slate-400"
                           }`}
                         >
-                          {isRunning ? "active" : tp.status}
+                          {isRunning ? "Active" : tp.status}
                         </span>
+                        {!isRunning && tp.last_error && (
+                          <div className="text-[11px] text-rose-400 mt-1 max-w-xs truncate" title={tp.last_error}>
+                            {tp.last_error}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-500">
-                        {formatRelativeTime(tp.last_started_at)}
-                      </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-3.5 px-4">
                         <div className="flex items-center justify-end gap-1.5">
                           {isRunning ? (
                             <button
                               onClick={() => handleStopProfile(tp)}
                               disabled={busyId === `stop-${tp.id}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px]"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium"
                             >
-                              <Square size={11} /> Stop
+                              <Square size={12} /> Stop
                             </button>
                           ) : (
                             <button
                               onClick={() => handleStart(tp)}
                               disabled={busyId === `start-${tp.id}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px]"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
                             >
                               {busyId === `start-${tp.id}` ? (
-                                <LoaderCircle size={11} className="animate-spin" />
+                                <LoaderCircle size={12} className="animate-spin" />
                               ) : (
-                                <Play size={11} />
+                                <Play size={12} />
                               )}
                               Start
                             </button>
                           )}
                           <button
-                            onClick={() => setDeleteTarget(tp)}
-                            className="p-1.5 rounded bg-slate-800 hover:bg-rose-500/20 text-rose-400"
-                            title="Delete tunnel profile"
+                            onClick={() => openEdit(tp)}
+                            disabled={isRunning}
+                            title={isRunning ? "Stop tunnel before editing" : "Edit tunnel"}
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300"
                           >
-                            <Trash2 size={12} />
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            onClick={() => setDeleteTarget(tp)}
+                            title="Delete tunnel"
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400"
+                          >
+                            <Trash2 size={13} />
                           </button>
                         </div>
                       </td>
@@ -289,71 +351,46 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
         </div>
       </div>
 
-      {/* Live Active Tunnels */}
-      <div className="rounded-xl bg-[#0b1324] border border-slate-800/80 p-4 space-y-2 text-xs">
-        <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-          Active Tunnel Listeners ({activeTunnels.length})
-        </h3>
-        {activeTunnels.length === 0 ? (
-          <div className="text-slate-500 py-2">No active SSH tunnels running.</div>
-        ) : (
-          <div className="space-y-1.5">
-            {activeTunnels.map((a) => (
-              <div
-                key={a.tunnel_id}
-                className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-[#070d19] border border-slate-800"
-              >
-                <div className="font-mono text-[11px] text-slate-200">
-                  <span className="text-emerald-400 uppercase mr-2">{a.tunnel_type}</span>
-                  {a.bind_address}:{a.listen_port}
-                  {a.target_host ? ` -> ${a.target_host}:${a.target_port}` : " (SOCKS)"}
-                </div>
-                <button
-                  onClick={() => handleStopActive(a.tunnel_id)}
-                  disabled={busyId === `act-${a.tunnel_id}`}
-                  className="px-2.5 py-1 rounded bg-rose-600/80 hover:bg-rose-600 text-white text-[11px]"
-                >
-                  Stop Listener
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Create Tunnel Profile Modal */}
+      {/* Add / Edit Tunnel Wizard Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
           <form
-            onSubmit={handleCreate}
-            className="w-full max-w-lg bg-[#0b1324] border border-slate-800 rounded-2xl p-6 space-y-3 text-xs"
+            onSubmit={handleSave}
+            className="w-full max-w-lg bg-[#0c1526] border border-slate-700 rounded-2xl p-6 space-y-4 text-xs my-8"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">New SSH Tunnel Profile</h3>
+              <h3 className="text-base font-bold text-white">
+                {editing ? "Edit SSH Tunnel" : "Add SSH Tunnel"}
+              </h3>
               <button type="button" onClick={() => setShowModal(false)} className="text-slate-400">
-                <X size={16} />
+                <X size={18} />
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
+            <div className="p-3 rounded-lg bg-[#08101f] border border-slate-800 text-slate-300 leading-relaxed">
+              {TUNNEL_HELP[tunnelType]}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Tunnel Name</label>
+                <label className="block text-slate-300 mb-1 font-medium">Tunnel Name</label>
                 <input
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Postgres Read Replica"
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  placeholder="e.g. Internal Postgres DB"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Jump SSH Host</label>
+                <label className="block text-slate-300 mb-1 font-medium">SSH Jump Host</label>
                 <select
                   value={hostId}
                   onChange={(e) => {
                     setHostId(Number(e.target.value));
                     setProfileId("");
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 >
                   {hosts.map((h) => (
                     <option key={h.id} value={h.id}>
@@ -363,7 +400,7 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Saved SSH Profile (optional)</label>
+                <label className="block text-slate-300 mb-1 font-medium">Saved Credentials</label>
                 <select
                   value={profileId}
                   onChange={(e) => {
@@ -375,7 +412,7 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
                       setSshPort(p.ssh_port);
                     }
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 >
                   <option value="">Control-node SSH key</option>
                   {hostProfiles.map((p) => (
@@ -386,16 +423,16 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">SSH Username</label>
+                <label className="block text-slate-300 mb-1 font-medium">SSH Username</label>
                 <input
                   required
                   value={sshUser}
                   onChange={(e) => setSshUser(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">SSH Port</label>
+                <label className="block text-slate-300 mb-1 font-medium">SSH Port</label>
                 <input
                   required
                   type="number"
@@ -403,34 +440,34 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
                   max={65535}
                   value={sshPort}
                   onChange={(e) => setSshPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Forwarding Type</label>
+                <label className="block text-slate-300 mb-1 font-medium">Forwarding Type</label>
                 <select
                   value={tunnelType}
                   onChange={(e) => setTunnelType(e.target.value as "local" | "remote" | "dynamic")}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 >
                   <option value="local">Local Forwarding (-L)</option>
                   <option value="remote">Remote Forwarding (-R)</option>
-                  <option value="dynamic">Dynamic SOCKS (-D)</option>
+                  <option value="dynamic">Dynamic SOCKS5 (-D)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Bind Address (loopback only)</label>
+                <label className="block text-slate-300 mb-1 font-medium">Bind Address (loopback)</label>
                 <select
                   value={bindAddress}
                   onChange={(e) => setBindAddress(e.target.value as "127.0.0.1" | "localhost")}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 >
                   <option value="127.0.0.1">127.0.0.1</option>
                   <option value="localhost">localhost</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Listen Port (1024-65535)</label>
+                <label className="block text-slate-300 mb-1 font-medium">Listen Port (1024–65535)</label>
                 <input
                   required
                   type="number"
@@ -438,22 +475,22 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
                   max={65535}
                   value={listenPort}
                   onChange={(e) => setListenPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                 />
               </div>
               {tunnelType !== "dynamic" && (
                 <>
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Target Host</label>
+                    <label className="block text-slate-300 mb-1 font-medium">Destination Host</label>
                     <input
                       required
                       value={targetHost}
                       onChange={(e) => setTargetHost(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Target Port</label>
+                    <label className="block text-slate-300 mb-1 font-medium">Destination Port</label>
                     <input
                       required
                       type="number"
@@ -461,37 +498,41 @@ export function TunnelsTab({ hosts, profiles, onActiveCountChange }: TunnelsTabP
                       max={65535}
                       value={targetPort}
                       onChange={(e) => setTargetPort(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg bg-[#070d19] border border-slate-800 text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
                     />
                   </div>
                 </>
               )}
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">Save Tunnel</button>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">
+                {editing ? "Save Changes" : "Save Tunnel"}
+              </button>
             </div>
           </form>
         </div>
       )}
 
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0b1324] border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-white">Delete Tunnel Profile</h3>
-            <p className="text-slate-400">
-              Delete <span className="text-white font-semibold">{deleteTarget.name}</span>? Any running listener
-              will be stopped.
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
+            <h3 className="text-base font-bold text-white">Delete Tunnel</h3>
+            <p className="text-slate-400 text-sm">
+              Delete <span className="text-white font-semibold">{deleteTarget.name}</span>? Any active listener will be stopped.
             </p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
               <button
                 onClick={async () => {
                   await remoteApiFetch(`/api/terminal/tunnels/profiles/${deleteTarget.id}`, { method: "DELETE" });
                   setDeleteTarget(null);
                   await loadAll();
                 }}
-                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-medium"
+                className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold"
               >
                 Delete
               </button>

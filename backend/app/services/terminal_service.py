@@ -1,5 +1,9 @@
+import asyncio
 import hashlib
+import inspect
+import json
 import posixpath
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,8 +17,10 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.models import (
     ConnectionProfile,
+    RdpSession,
     RemoteTerminalSession,
     SshHostFingerprint,
+    SshTunnelProfile,
     User,
 )
 from app.services.enterprise_service import CredentialEncryptionError, decrypt_secret
@@ -165,9 +171,6 @@ def get_active_tunnels() -> Dict[str, dict]:
 
 
 def stop_active_tunnel(tunnel_id: str) -> Optional[dict]:
-    import asyncio
-    import inspect
-
     info = _ACTIVE_TUNNELS.pop(tunnel_id, None)
     if not info:
         return None
@@ -181,7 +184,25 @@ def stop_active_tunnel(tunnel_id: str) -> Optional[dict]:
                         loop = asyncio.get_running_loop()
                         loop.create_task(res)
                     except RuntimeError:
-                        res.close()
+                        if inspect.iscoroutine(res):
+                            res.close()
+            except Exception:
+                pass
+    return info
+
+
+async def stop_active_tunnel_async(tunnel_id: str) -> Optional[dict]:
+    """Stop an active SSH tunnel and cleanly await async listener shutdown."""
+    info = _ACTIVE_TUNNELS.pop(tunnel_id, None)
+    if not info:
+        return None
+    for resource_key in ("listener", "conn"):
+        resource = info.get(resource_key)
+        if resource is not None:
+            try:
+                res = resource.close()
+                if inspect.isawaitable(res):
+                    await res
             except Exception:
                 pass
     return info
@@ -190,6 +211,116 @@ def stop_active_tunnel(tunnel_id: str) -> Optional[dict]:
 def close_all_active_tunnels() -> None:
     for tunnel_id in list(_ACTIVE_TUNNELS.keys()):
         stop_active_tunnel(tunnel_id)
+
+
+async def close_all_active_tunnels_async() -> None:
+    for tunnel_id in list(_ACTIVE_TUNNELS.keys()):
+        await stop_active_tunnel_async(tunnel_id)
+
+
+def parse_resize_message(msg: str) -> Optional[tuple[int, int]]:
+    """Strictly parse a terminal resize control message.
+
+    Only accepts a JSON object whose sole top-level key is "resize" containing
+    integer "cols" and "rows", e.g. {"resize":{"cols":120,"rows":32}}.
+    Returns None for all regular shell input so JSON typed by the user is never swallowed.
+    """
+    if not msg or not msg.startswith("{") or len(msg) > 128:
+        return None
+    try:
+        parsed = json.loads(msg)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(parsed, dict) or set(parsed.keys()) != {"resize"}:
+        return None
+    resize_obj = parsed.get("resize")
+    if not isinstance(resize_obj, dict) or set(resize_obj.keys()) != {"cols", "rows"}:
+        return None
+    cols = resize_obj.get("cols")
+    rows = resize_obj.get("rows")
+    if (
+        isinstance(cols, bool)
+        or isinstance(rows, bool)
+        or not isinstance(cols, int)
+        or not isinstance(rows, int)
+    ):
+        return None
+    return max(20, min(400, cols)), max(5, min(200, rows))
+
+
+def sanitize_sftp_filename(filename: str) -> str:
+    """Sanitize a filename for HTTP Content-Disposition headers."""
+    cleaned = re.sub(r'[\r\n"\\/:*?<>|]+', "_", (filename or "download.bin").strip())
+    return cleaned[:180] or "download.bin"
+
+
+def classify_ssh_error(exc: Exception, operation: str = "SSH") -> tuple[int, str]:
+    """Map AsyncSSH / SFTP exceptions to sanitized HTTP status codes and messages."""
+    if isinstance(exc, asyncssh.HostKeyNotVerifiable):
+        return 502, "SSH host key verification failed (key mismatch or changed)."
+    if isinstance(exc, asyncssh.PermissionDenied):
+        return 502, "SSH authentication failed (check username and saved credentials)."
+    if isinstance(exc, asyncssh.SFTPPermissionDenied):
+        return 403, f"{operation} denied by remote server permissions."
+    if isinstance(exc, asyncssh.SFTPNoSuchFile):
+        return 404, "Remote file or directory does not exist."
+    if isinstance(exc, asyncssh.SFTPError):
+        return 502, f"{operation} error reported by remote SFTP server."
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return 502, "Connection to remote SSH host timed out."
+    if isinstance(exc, OSError):
+        return 502, "Unable to reach remote SSH host."
+    return 502, f"{operation} operation failed."
+
+
+def recover_stale_remote_access_state(db: Session) -> dict:
+    """Clean up orphaned in-flight sessions and active tunnels after server restart."""
+    now = datetime.now(timezone.utc)
+    stale_terms = (
+        db.query(RemoteTerminalSession)
+        .filter(RemoteTerminalSession.status.in_(["pending", "active"]))
+        .update(
+            {
+                "status": "failed",
+                "ws_ticket_hash": None,
+                "ws_ticket_expires_at": None,
+                "ended_at": now,
+                "close_reason": "Recovered stale session after server restart",
+            },
+            synchronize_session=False,
+        )
+    )
+    stale_tunnels = (
+        db.query(SshTunnelProfile)
+        .filter(SshTunnelProfile.status == "active")
+        .update(
+            {
+                "status": "stopped",
+                "active_tunnel_id": None,
+                "last_error": "Stopped during server restart",
+            },
+            synchronize_session=False,
+        )
+    )
+    stale_rdp = (
+        db.query(RdpSession)
+        .filter(RdpSession.status == "active")
+        .update(
+            {
+                "status": "closed",
+                "ended_at": now,
+                "close_reason": "Closed during server restart",
+            },
+            synchronize_session=False,
+        )
+    )
+    if stale_terms or stale_tunnels or stale_rdp:
+        db.commit()
+    return {
+        "terminal_sessions": stale_terms,
+        "tunnel_profiles": stale_tunnels,
+        "rdp_sessions": stale_rdp,
+    }
 
 
 async def fetch_ssh_fingerprint(ip_address: str, port: int = 22) -> str:

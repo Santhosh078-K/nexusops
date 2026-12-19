@@ -179,6 +179,24 @@ export interface RdpGatewayStatus {
   token_ttl_seconds: number;
 }
 
+export interface RdpGatewayHealth extends RdpGatewayStatus {
+  secret_key_valid: boolean;
+  public_url_browser_safe: boolean;
+  reachable: boolean;
+  api_tokens_status: "unconfigured" | "ready" | "missing" | "unexpected" | "unreachable" | "gateway_error";
+  http_status: number | null;
+  error: string | null;
+  checked_at: string;
+}
+
+export interface RemoteAccessHealth {
+  status: string;
+  total_linux_hosts: number;
+  verified_linux_hosts: number;
+  active_terminals: number;
+  active_tunnels: number;
+}
+
 export async function remoteApiFetch<T = any>(
   url: string,
   opts: RequestInit = {}

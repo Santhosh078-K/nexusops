@@ -3,14 +3,18 @@ import hashlib
 import hmac
 import json
 from datetime import datetime, timedelta, timezone
-from typing import Dict
-from urllib.parse import quote
+from typing import Dict, Optional
+from urllib.parse import quote, urlparse
 
 import httpx
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from app.core.config import get_settings
+
+# Ephemeral in-memory map (session_uuid -> authToken) solely for best-effort revocation on close.
+# Raw Guacamole auth tokens are NEVER persisted in SQLite or written to logs.
+_ACTIVE_RDP_TOKENS: Dict[str, str] = {}
 
 
 class GuacamoleError(Exception):
@@ -42,6 +46,38 @@ def is_guacamole_configured() -> bool:
     return bool(settings.GUACAMOLE_URL.strip() and settings.GUACAMOLE_JSON_SECRET_KEY.strip())
 
 
+def _is_internal_docker_url(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in {"guacamole", "guacd", "host.docker.internal"}
+
+
+def clear_active_rdp_tokens() -> None:
+    _ACTIVE_RDP_TOKENS.clear()
+
+
+async def revoke_guacamole_token(session_uuid: str) -> bool:
+    """Best-effort revocation of an active Guacamole auth token via DELETE /api/tokens/{token}."""
+    token = _ACTIVE_RDP_TOKENS.pop(session_uuid, None)
+    if not token:
+        return False
+    settings = get_settings()
+    guac_url = settings.GUACAMOLE_URL.strip().rstrip("/")
+    if not guac_url:
+        return False
+    try:
+        async with httpx.AsyncClient(
+            verify=settings.GUACAMOLE_VERIFY_TLS,
+            timeout=min(5, int(settings.GUACAMOLE_TIMEOUT_SECONDS)),
+        ) as client:
+            resp = await client.delete(f"{guac_url}/api/tokens/{quote(token, safe='')}")
+            return resp.status_code in {200, 204}
+    except httpx.HTTPError:
+        return False
+
+
 def encrypt_guacamole_json(payload: dict, hex_key: str) -> str:
     """Encrypt a Guacamole auth-json payload per Apache Guacamole 1.5.5 specification.
 
@@ -69,11 +105,85 @@ def build_client_identifier(connection_name: str) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
+async def check_guacamole_health() -> dict:
+    """Actively probe Apache Guacamole web gateway and token endpoint without exposing secrets."""
+    settings = get_settings()
+    guac_url = settings.GUACAMOLE_URL.strip().rstrip("/")
+    public_url = (settings.GUACAMOLE_PUBLIC_URL.strip() or guac_url).rstrip("/")
+    secret_key = settings.GUACAMOLE_JSON_SECRET_KEY.strip()
+    checked_at = datetime.now(timezone.utc).isoformat()
+
+    base = {
+        "configured": bool(guac_url and secret_key),
+        "secret_key_valid": False,
+        "public_url_configured": bool(settings.GUACAMOLE_PUBLIC_URL.strip()),
+        "public_url_browser_safe": bool(public_url) and not _is_internal_docker_url(public_url),
+        "tls_verification_enabled": settings.GUACAMOLE_VERIFY_TLS,
+        "token_ttl_seconds": settings.GUACAMOLE_TOKEN_TTL_SECONDS,
+        "reachable": False,
+        "api_tokens_status": "unconfigured",
+        "http_status": None,
+        "error": None,
+        "checked_at": checked_at,
+    }
+
+    if secret_key:
+        try:
+            _parse_json_secret_key(secret_key)
+            base["secret_key_valid"] = True
+        except GuacamoleError as exc:
+            base["error"] = str(exc)
+
+    if not guac_url:
+        base["error"] = base["error"] or "GUACAMOLE_URL is not configured."
+        return base
+    if not (guac_url.startswith("http://") or guac_url.startswith("https://")):
+        base["error"] = "GUACAMOLE_URL must start with http:// or https://."
+        return base
+
+    try:
+        async with httpx.AsyncClient(
+            verify=settings.GUACAMOLE_VERIFY_TLS,
+            timeout=min(10, int(settings.GUACAMOLE_TIMEOUT_SECONDS)),
+        ) as client:
+            web_resp = await client.get(f"{guac_url}/")
+            base["http_status"] = web_resp.status_code
+            base["reachable"] = web_resp.status_code < 500
+            if not base["reachable"]:
+                base["api_tokens_status"] = "gateway_error"
+                base["error"] = f"Guacamole web endpoint returned HTTP {web_resp.status_code}."
+                return base
+
+            tok_resp = await client.post(f"{guac_url}/api/tokens", data={})
+            # Without credentials, a working Guacamole server returns 403/400/401 JSON.
+            if tok_resp.status_code in {400, 401, 403}:
+                base["api_tokens_status"] = "ready"
+            elif tok_resp.status_code == 404:
+                base["api_tokens_status"] = "missing"
+                base["error"] = "Guacamole /api/tokens endpoint returned 404. Verify GUACAMOLE_URL includes /guacamole."
+            else:
+                base["api_tokens_status"] = "unexpected"
+                base["error"] = f"Guacamole /api/tokens returned HTTP {tok_resp.status_code}."
+    except httpx.TimeoutException:
+        base["api_tokens_status"] = "unreachable"
+        base["error"] = "Guacamole gateway health check timed out."
+    except httpx.HTTPError:
+        base["api_tokens_status"] = "unreachable"
+        base["error"] = "Unable to reach Apache Guacamole gateway."
+
+    if not base["error"] and not base["public_url_browser_safe"]:
+        base["error"] = (
+            "GUACAMOLE_PUBLIC_URL points to an internal container hostname; set a browser-reachable HTTPS URL."
+        )
+    return base
+
+
 async def create_guacamole_rdp_session(
     *,
     username: str,
     connection_name: str,
     parameters: Dict[str, str],
+    session_uuid: Optional[str] = None,
 ) -> dict:
     """Exchange an encrypted auth-json payload with Apache Guacamole for an HTML5 RDP URL."""
     settings = get_settings()
@@ -126,7 +236,7 @@ async def create_guacamole_rdp_session(
     if resp.status_code != 200:
         raise GuacamoleError(
             f"Apache Guacamole rejected token exchange (HTTP {resp.status_code}). "
-            "Verify guacamole-auth-json and GUACAMOLE_JSON_SECRET_KEY.",
+            "Verify guacamole-auth-json extension is installed and GUACAMOLE_JSON_SECRET_KEY matches.",
             status_code=502,
         )
 
@@ -138,6 +248,9 @@ async def create_guacamole_rdp_session(
     auth_token = data.get("authToken")
     if not auth_token or not isinstance(auth_token, str):
         raise GuacamoleError("Apache Guacamole response did not include authToken.", status_code=502)
+
+    if session_uuid:
+        _ACTIVE_RDP_TOKENS[session_uuid] = auth_token
 
     client_id = build_client_identifier(connection_name)
     client_url = (

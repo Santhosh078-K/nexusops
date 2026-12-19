@@ -1,10 +1,14 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeftRight,
+  ChevronDown,
   Clock,
   FolderOpen,
   Monitor,
+  Plus,
+  RefreshCw,
   Server,
+  ShieldCheck,
   Star,
   Terminal,
 } from "lucide-react";
@@ -17,7 +21,9 @@ import {
   formatRelativeTime,
   remoteApiFetch,
   type LinuxHost,
+  type RdpGatewayStatus,
   type RdpProfile,
+  type RemoteAccessHealth,
   type RemoteAccessSection,
   type SshProfile,
   type TerminalLaunchRequest,
@@ -34,34 +40,62 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
   const [sshProfiles, setSshProfiles] = useState<SshProfile[]>([]);
   const [windowsHosts, setWindowsHosts] = useState<WindowsHost[]>([]);
   const [rdpProfiles, setRdpProfiles] = useState<RdpProfile[]>([]);
+  const [remoteHealth, setRemoteHealth] = useState<RemoteAccessHealth | null>(null);
+  const [rdpStatus, setRdpStatus] = useState<RdpGatewayStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [activeTerminalCount, setActiveTerminalCount] = useState(0);
   const [activeTunnelCount, setActiveTunnelCount] = useState(0);
   const [activeRdpCount, setActiveRdpCount] = useState(0);
 
   const [launchRequest, setLaunchRequest] = useState<TerminalLaunchRequest | null>(null);
-  const [sftpTarget, setSftpTarget] = useState<{ hostId: number; profileId?: number | null } | null>(null);
+  const [sftpTarget, setSftpTarget] = useState<{ hostId: number; profileId?: number | null; reqId: number } | null>(null);
+  const [rdpLaunchProfile, setRdpLaunchProfile] = useState<{ profile: RdpProfile; reqId: number } | null>(null);
+
+  // Header "New Connection" menu + cross-tab create triggers
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [sshCreateSeq, setSshCreateSeq] = useState(0);
+  const [tunnelCreateSeq, setTunnelCreateSeq] = useState(0);
+  const [rdpCreateSeq, setRdpCreateSeq] = useState(0);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
 
+  useEffect(() => {
+    const onDocClick = (ev: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(ev.target as Node)) {
+        setNewMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
   const loadAll = useCallback(async () => {
+    setRefreshing(true);
     try {
       setLoadError(null);
-      const [lh, sp, wh, rp] = await Promise.all([
+      const [lh, sp, wh, rp, rh, rs] = await Promise.all([
         remoteApiFetch<LinuxHost[]>("/api/terminal/hosts"),
         remoteApiFetch<SshProfile[]>("/api/terminal/profiles"),
         remoteApiFetch<WindowsHost[]>("/api/rdp/hosts"),
         remoteApiFetch<RdpProfile[]>("/api/rdp/profiles"),
+        remoteApiFetch<RemoteAccessHealth>("/api/terminal/health"),
+        remoteApiFetch<RdpGatewayStatus>("/api/rdp/status"),
       ]);
       setLinuxHosts(lh);
       setSshProfiles(sp);
       setWindowsHosts(wh);
       setRdpProfiles(rp);
+      setRemoteHealth(rh);
+      setRdpStatus(rs);
     } catch (err: any) {
       setLoadError(err.message);
+    } finally {
+      setRefreshing(false);
     }
   }, []);
 
@@ -71,7 +105,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
 
   const handleOpenTerminal = useCallback(
     (opts: Omit<TerminalLaunchRequest, "requestId">) => {
-      setLaunchRequest({ ...opts, requestId: String(Date.now()) });
+      setLaunchRequest({ ...opts, requestId: `${Date.now()}-${Math.random()}` });
       setSection("terminals");
     },
     []
@@ -79,27 +113,29 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
 
   const handleOpenSftp = useCallback(
     (opts: { hostId: number; profileId?: number | null }) => {
-      setSftpTarget(opts);
+      setSftpTarget({ ...opts, reqId: Date.now() });
       setSection("sftp");
     },
     []
   );
 
-  const navItems: {
+  const handleOpenRdpProfile = useCallback((profile: RdpProfile) => {
+    setRdpLaunchProfile({ profile, reqId: Date.now() });
+    setSection("rdp");
+  }, []);
+
+  const tabs: {
     id: RemoteAccessSection;
     label: string;
     icon: React.ElementType;
     badge?: number;
   }[] = [
     { id: "ssh", label: "SSH Connections", icon: Server, badge: sshProfiles.length || undefined },
-    { id: "terminals", label: "Terminal Sessions", icon: Terminal, badge: activeTerminalCount || undefined },
-    { id: "sftp", label: "SFTP File Manager", icon: FolderOpen },
+    { id: "terminals", label: "Terminal", icon: Terminal, badge: activeTerminalCount || undefined },
+    { id: "sftp", label: "SFTP Files", icon: FolderOpen },
     { id: "tunnels", label: "SSH Tunnels", icon: ArrowLeftRight, badge: activeTunnelCount || undefined },
     { id: "rdp", label: "Windows RDP", icon: Monitor, badge: activeRdpCount || undefined },
-  ];
-
-  const quickItems: { id: RemoteAccessSection; label: string; icon: React.ElementType }[] = [
-    { id: "recent", label: "Recent Connections", icon: Clock },
+    { id: "recent", label: "Recent", icon: Clock },
     { id: "favorites", label: "Favourites", icon: Star },
   ];
 
@@ -112,162 +148,244 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
     .filter((p) => Boolean(p.last_connected_at))
     .sort((a, b) => (b.last_connected_at || "").localeCompare(a.last_connected_at || ""));
 
+  const liveActiveTotal = activeTerminalCount + activeTunnelCount + activeRdpCount;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
-            <Terminal size={20} />
+      {/* Top Header (No nested vertical sidebar) */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-xl font-bold text-white tracking-tight">Remote Access</h1>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {remoteHealth && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0c1526] border border-slate-800 text-slate-300">
+                  <ShieldCheck
+                    size={13}
+                    className={
+                      remoteHealth.total_linux_hosts > 0 &&
+                      remoteHealth.verified_linux_hosts === remoteHealth.total_linux_hosts
+                        ? "text-emerald-400"
+                        : "text-amber-400"
+                    }
+                  />
+                  {remoteHealth.verified_linux_hosts}/{remoteHealth.total_linux_hosts} SSH keys pinned
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+                  rdpStatus?.configured
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                    : "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    rdpStatus?.configured ? "bg-emerald-400" : "bg-amber-400"
+                  }`}
+                />
+                {rdpStatus?.configured ? "RDP Gateway Configured" : "RDP Gateway Off"}
+              </span>
+              {liveActiveTotal > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-300">
+                  {liveActiveTotal} active
+                </span>
+              )}
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-bold text-white">Remote Access Client</h1>
-            <p className="text-xs text-slate-400">
-              Unified SSH, Multi-Tab Terminal, Dual-Pane SFTP, SSH Tunnelling, and Windows RDP workspace.
-            </p>
+          <p className="text-sm text-slate-400">
+            Secure SSH sessions, SFTP transfers, loopback port forwarding, and Windows RDP via Guacamole.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative" ref={menuRef}>
+            <button
+              onClick={() => setNewMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+            >
+              <Plus size={14} /> New Connection <ChevronDown size={13} />
+            </button>
+            {newMenuOpen && (
+              <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-[#0c1526] border border-slate-700/80 shadow-xl py-1 z-30 text-xs">
+                <button
+                  onClick={() => {
+                    setNewMenuOpen(false);
+                    setSection("ssh");
+                    setSshCreateSeq((n) => n + 1);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                >
+                  <Server size={14} className="text-blue-400" /> SSH Connection
+                </button>
+                <button
+                  onClick={() => {
+                    setNewMenuOpen(false);
+                    setSection("tunnels");
+                    setTunnelCreateSeq((n) => n + 1);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                >
+                  <ArrowLeftRight size={14} className="text-emerald-400" /> SSH Tunnel
+                </button>
+                <button
+                  onClick={() => {
+                    setNewMenuOpen(false);
+                    setSection("rdp");
+                    setRdpCreateSeq((n) => n + 1);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                >
+                  <Monitor size={14} className="text-sky-400" /> Windows RDP Profile
+                </button>
+              </div>
+            )}
           </div>
+          <button
+            onClick={loadAll}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0c1526] hover:bg-slate-800 text-slate-200 text-xs font-medium border border-slate-800 transition-colors"
+          >
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /> Refresh
+          </button>
         </div>
       </div>
 
+      {/* Horizontal Navigation Tabs */}
+      <nav
+        aria-label="Remote Access sections"
+        className="flex items-center gap-1 border-b border-slate-800 overflow-x-auto"
+      >
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setSection(tab.id)}
+              className={`relative inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${
+                active
+                  ? "border-blue-500 text-white"
+                  : "border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-700"
+              }`}
+            >
+              <Icon size={15} className={active ? "text-blue-400" : "text-slate-500"} />
+              <span>{tab.label}</span>
+              {tab.badge !== undefined && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold leading-none ${
+                    active ? "bg-blue-500/20 text-blue-300" : "bg-slate-800 text-slate-400"
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
       {loadError && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
           {loadError}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Bitvise-Style Contextual Sidebar */}
-        <aside className="lg:col-span-3 xl:col-span-2 rounded-xl bg-[#0b1324] border border-slate-800/80 p-2 space-y-3">
-          <div className="space-y-0.5">
-            <div className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-              Workspace
-            </div>
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setSection(item.id)}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors ${
-                    active
-                      ? "bg-blue-600/20 text-white border-l-2 border-blue-400"
-                      : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/40"
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <Icon size={14} className={active ? "text-blue-400 shrink-0" : "shrink-0"} />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.badge !== undefined && (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+      {/* Full-Width Workspace */}
+      <div>
+        {section === "ssh" && (
+          <SshConnectionsTab
+            hosts={linuxHosts}
+            profiles={sshProfiles}
+            createTrigger={sshCreateSeq}
+            onRefresh={loadAll}
+            onOpenTerminal={handleOpenTerminal}
+            onOpenSftp={handleOpenSftp}
+          />
+        )}
 
-          <div className="pt-2 border-t border-slate-800/80 space-y-0.5">
-            <div className="px-2.5 py-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-              Quick Access
-            </div>
-            {quickItems.map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setSection(item.id)}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors ${
-                    active
-                      ? "bg-blue-600/20 text-white border-l-2 border-blue-400"
-                      : "text-slate-400 hover:text-slate-100 hover:bg-slate-800/40"
-                  }`}
-                >
-                  <Icon size={14} className={active ? "text-blue-400 shrink-0" : "shrink-0"} />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
+        {/* Keep TerminalSessionsTab mounted so active SSH sessions survive tab switching */}
+        <div className={section === "terminals" ? "block" : "hidden"}>
+          <TerminalSessionsTab
+            hosts={linuxHosts}
+            profiles={sshProfiles}
+            launchRequest={launchRequest}
+            onConsumeLaunch={() => setLaunchRequest(null)}
+            onActiveCountChange={setActiveTerminalCount}
+          />
+        </div>
 
-        {/* Main Workspace — keep TerminalSessionsTab mounted so active SSH tabs stay alive! */}
-        <section className="lg:col-span-9 xl:col-span-10 min-w-0">
-          {section === "ssh" && (
-            <SshConnectionsTab
-              hosts={linuxHosts}
-              profiles={sshProfiles}
-              onRefresh={loadAll}
-              onOpenTerminal={handleOpenTerminal}
-              onOpenSftp={handleOpenSftp}
-            />
-          )}
+        {section === "sftp" && (
+          <SftpTab
+            hosts={linuxHosts}
+            profiles={sshProfiles}
+            initialTarget={sftpTarget}
+            onConsumeTarget={() => setSftpTarget(null)}
+          />
+        )}
 
-          <div className={section === "terminals" ? "block" : "hidden"}>
-            <TerminalSessionsTab
-              hosts={linuxHosts}
-              profiles={sshProfiles}
-              launchRequest={launchRequest}
-              onConsumeLaunch={() => setLaunchRequest(null)}
-              onActiveCountChange={setActiveTerminalCount}
-            />
-          </div>
+        {section === "tunnels" && (
+          <TunnelsTab
+            hosts={linuxHosts}
+            profiles={sshProfiles}
+            createTrigger={tunnelCreateSeq}
+            onActiveCountChange={setActiveTunnelCount}
+          />
+        )}
 
-          {section === "sftp" && (
-            <SftpTab
-              hosts={linuxHosts}
-              profiles={sshProfiles}
-              initialTarget={sftpTarget}
-              onConsumeTarget={() => setSftpTarget(null)}
-            />
-          )}
+        {/* Keep WindowsRdpTab mounted if sessions are active so iframes stay live */}
+        <div className={section === "rdp" ? "block" : "hidden"}>
+          <WindowsRdpTab
+            hosts={windowsHosts}
+            profiles={rdpProfiles}
+            createTrigger={rdpCreateSeq}
+            launchProfile={rdpLaunchProfile}
+            onConsumeLaunchProfile={() => setRdpLaunchProfile(null)}
+            onRefresh={loadAll}
+            onActiveCountChange={setActiveRdpCount}
+          />
+        </div>
 
-          {section === "tunnels" && (
-            <TunnelsTab
-              hosts={linuxHosts}
-              profiles={sshProfiles}
-              onActiveCountChange={setActiveTunnelCount}
-            />
-          )}
-
-          {section === "rdp" && (
-            <WindowsRdpTab
-              hosts={windowsHosts}
-              profiles={rdpProfiles}
-              onRefresh={loadAll}
-              onActiveCountChange={setActiveRdpCount}
-            />
-          )}
-
-          {(section === "favorites" || section === "recent") && (
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-white">
-                  {section === "favorites" ? "Favourite Connections" : "Recent Connections"}
+        {(section === "favorites" || section === "recent") && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Server size={15} className="text-blue-400" />
+                  SSH {section === "favorites" ? "Favourites" : "Recent Connections"}
                 </h2>
-                <p className="text-xs text-slate-400">
-                  Quick launch across SSH and Windows RDP profiles.
-                </p>
+                <span className="text-xs text-slate-500">
+                  {(section === "favorites" ? favSsh : recentSsh).length}
+                </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="rounded-xl bg-[#0b1324] border border-slate-800/80 p-4 space-y-2">
-                  <h3 className="text-xs font-semibold text-white uppercase tracking-wider">SSH</h3>
-                  {(section === "favorites" ? favSsh : recentSsh).length === 0 ? (
-                    <div className="text-slate-500 py-4">No matching SSH profiles.</div>
-                  ) : (
-                    (section === "favorites" ? favSsh : recentSsh).map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#070d19] border border-slate-800"
-                      >
-                        <div>
-                          <div className="font-semibold text-white">{p.name}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {p.ssh_username}@{p.hostname}:{p.ssh_port} • {formatRelativeTime(p.last_connected_at)}
-                          </div>
+              <div className="divide-y divide-slate-800/70">
+                {(section === "favorites" ? favSsh : recentSsh).length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    No {section === "favorites" ? "favourite" : "recent"} SSH connections yet.
+                  </div>
+                ) : (
+                  (section === "favorites" ? favSsh : recentSsh).map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-800/25"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-white truncate">{p.name}</div>
+                        <div className="text-xs text-slate-400 font-mono truncate">
+                          {p.ssh_username}@{p.hostname || p.ip_address}:{p.ssh_port}
+                          <span className="font-sans text-slate-500 ml-2">
+                            {formatRelativeTime(p.last_connected_at)}
+                          </span>
                         </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          disabled={!p.fingerprint_verified}
+                          onClick={() => handleOpenSftp({ hostId: p.host_id, profileId: p.id })}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs"
+                        >
+                          SFTP
+                        </button>
                         <button
                           disabled={!p.fingerprint_verified}
                           onClick={() =>
@@ -281,45 +399,60 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                               fontSize: p.font_size,
                             })
                           }
-                          className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-[11px]"
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium"
                         >
                           Connect
                         </button>
                       </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="rounded-xl bg-[#0b1324] border border-slate-800/80 p-4 space-y-2">
-                  <h3 className="text-xs font-semibold text-white uppercase tracking-wider">Windows RDP</h3>
-                  {(section === "favorites" ? favRdp : recentRdp).length === 0 ? (
-                    <div className="text-slate-500 py-4">No matching RDP profiles.</div>
-                  ) : (
-                    (section === "favorites" ? favRdp : recentRdp).map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#070d19] border border-slate-800"
-                      >
-                        <div>
-                          <div className="font-semibold text-white">{p.name}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {p.username}@{p.hostname}:{p.rdp_port} • {formatRelativeTime(p.last_connected_at)}
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => setSection("rdp")}
-                          className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[11px]"
-                        >
-                          Open RDP
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
-          )}
-        </section>
+
+            <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Monitor size={15} className="text-sky-400" />
+                  Windows RDP {section === "favorites" ? "Favourites" : "Recent Connections"}
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {(section === "favorites" ? favRdp : recentRdp).length}
+                </span>
+              </div>
+              <div className="divide-y divide-slate-800/70">
+                {(section === "favorites" ? favRdp : recentRdp).length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    No {section === "favorites" ? "favourite" : "recent"} Windows RDP connections yet.
+                  </div>
+                ) : (
+                  (section === "favorites" ? favRdp : recentRdp).map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-800/25"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-white truncate">{p.name}</div>
+                        <div className="text-xs text-slate-400 font-mono truncate">
+                          {p.username}@{p.hostname || p.ip_address}:{p.rdp_port}
+                          <span className="font-sans text-slate-500 ml-2">
+                            {formatRelativeTime(p.last_connected_at)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleOpenRdpProfile(p)}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shrink-0"
+                      >
+                        Connect RDP
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
