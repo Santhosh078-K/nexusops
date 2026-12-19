@@ -627,6 +627,13 @@ class ConnectionProfile(Base):
     ssh_port: Mapped[int] = mapped_column(Integer, nullable=False, default=22)
     auth_method: Mapped[str] = mapped_column(String(32), nullable=False, default="ssh_key")
     font_size: Mapped[int] = mapped_column(Integer, nullable=False, default=13)
+    is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    tags: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    encrypted_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    encrypted_private_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    encrypted_passphrase: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_connected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

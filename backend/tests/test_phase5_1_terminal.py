@@ -193,3 +193,56 @@ def test_phase5_2_profiles_sftp_tunnels_and_winrm_rbac(client: TestClient):
         json={"host_id": host_id, "username": "Admin", "password": "pw", "command": "whoami"},
     )
     assert win_op.status_code == 403
+
+
+def test_phase1_ssh_client_manager_profiles_and_credentials(client: TestClient):
+    admin_headers = _get_headers("administrator", "phase5_1_admin")
+
+    db = SessionLocal()
+    try:
+        host = db.query(InventoryHost).filter(InventoryHost.hostname == "term-linux-01").first()
+        host_id = host.id
+        from app.models.models import ConnectionProfile
+        db.query(ConnectionProfile).filter(ConnectionProfile.name.like("Manager-Test%")).delete(synchronize_session=False)
+        db.commit()
+    finally:
+        db.close()
+
+    # Create profile
+    res = client.post(
+        "/api/terminal/profiles",
+        headers=admin_headers,
+        json={"name": "Manager-Test", "host_id": host_id, "ssh_username": "ansible", "ssh_port": 22},
+    )
+    assert res.status_code == 201
+    pid = res.json()["id"]
+
+    # Toggle favourite
+    fav = client.post(f"/api/terminal/profiles/{pid}/favorite", headers=admin_headers)
+    assert fav.status_code == 200
+    assert fav.json()["is_favorite"] is True
+
+    # Store encrypted credentials & verify never exposed in GET
+    cred = client.put(
+        f"/api/terminal/profiles/{pid}/credentials",
+        headers=admin_headers,
+        json={"password": "SuperSecretSSHPassword!"},
+    )
+    assert cred.status_code == 200
+    list_res = client.get("/api/terminal/profiles", headers=admin_headers)
+    assert "SuperSecretSSHPassword!" not in list_res.text
+
+    # Duplicate profile
+    dup = client.post(f"/api/terminal/profiles/{pid}/duplicate", headers=admin_headers)
+    assert dup.status_code == 201
+    dup_id = dup.json()["id"]
+
+    # Connect using saved profile
+    conn_res = client.post(f"/api/terminal/profiles/{pid}/connect", headers=admin_headers)
+    assert conn_res.status_code == 201
+    assert "ws_ticket" in conn_res.json()
+
+    # Cleanup
+    client.post(f"/api/terminal/sessions/{conn_res.json()['session_uuid']}/close", headers=admin_headers)
+    client.delete(f"/api/terminal/profiles/{dup_id}", headers=admin_headers)
+    client.delete(f"/api/terminal/profiles/{pid}", headers=admin_headers)

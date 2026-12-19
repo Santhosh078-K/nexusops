@@ -903,3 +903,132 @@ def execute_winrm_powershell(
     finally:
         if tmp_path and tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Phase 1: SSH Client Manager (Favourite, Duplicate, Test, Connect)
+# ---------------------------------------------------------------------------
+
+class ProfileSecretUpdateIn(BaseModel):
+    password: Optional[str] = None
+    private_key: Optional[str] = None
+    passphrase: Optional[str] = None
+
+
+@router.post("/api/terminal/profiles/{profile_id}/favorite")
+def toggle_profile_favorite(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    prof.is_favorite = not prof.is_favorite
+    _audit(db, admin.id, "SSH_PROFILE_FAVORITE", prof.name, f"is_favorite={prof.is_favorite}")
+    db.commit()
+    return {"id": prof.id, "is_favorite": prof.is_favorite}
+
+
+@router.post("/api/terminal/profiles/{profile_id}/duplicate", status_code=status.HTTP_201_CREATED)
+def duplicate_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    orig = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not orig:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    copy_name = f"{orig.name} (Copy {str(uuid.uuid4())[:4]})"
+    dup = ConnectionProfile(
+        name=copy_name,
+        host_id=orig.host_id,
+        ssh_username=orig.ssh_username,
+        ssh_port=orig.ssh_port,
+        auth_method=orig.auth_method,
+        font_size=orig.font_size,
+        is_favorite=False,
+        description=orig.description,
+        tags=orig.tags,
+        encrypted_password=orig.encrypted_password,
+        encrypted_private_key=orig.encrypted_private_key,
+        encrypted_passphrase=orig.encrypted_passphrase,
+        created_by=admin.id,
+    )
+    db.add(dup)
+    _audit(db, admin.id, "SSH_PROFILE_DUPLICATED", dup.name, f"from={orig.id}")
+    db.commit()
+    db.refresh(dup)
+    return {"id": dup.id, "name": dup.name}
+
+
+@router.put("/api/terminal/profiles/{profile_id}/credentials")
+def update_profile_credentials(
+    profile_id: int,
+    payload: ProfileSecretUpdateIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+    from app.services.enterprise_service import encrypt_secret
+
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    if payload.password is not None:
+        prof.encrypted_password = encrypt_secret(payload.password)
+    if payload.private_key is not None:
+        prof.encrypted_private_key = encrypt_secret(payload.private_key)
+    if payload.passphrase is not None:
+        prof.encrypted_passphrase = encrypt_secret(payload.passphrase)
+    _audit(db, admin.id, "SSH_PROFILE_CREDENTIALS_UPDATED", prof.name, "Encrypted credentials updated")
+    db.commit()
+    return {"id": prof.id, "status": "credentials_updated"}
+
+
+@router.post("/api/terminal/profiles/{profile_id}/connect", status_code=status.HTTP_201_CREATED)
+def connect_using_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    host = db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == prof.host_id).first()
+    if not host or not fp:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Host not found or SSH fingerprint not verified",
+        )
+
+    enforce_session_limit(db, admin.id)
+    session_uuid = str(uuid.uuid4())
+    sess = RemoteTerminalSession(
+        session_uuid=session_uuid,
+        host_id=host.id,
+        user_id=admin.id,
+        ssh_username=prof.ssh_username,
+        ssh_port=prof.ssh_port,
+        status="pending",
+    )
+    db.add(sess)
+    prof.last_connected_at = datetime.now(timezone.utc)
+    _audit(db, admin.id, "TERMINAL_PROFILE_CONNECT", prof.name, f"session={session_uuid}")
+    db.commit()
+    db.refresh(sess)
+
+    ticket = issue_ws_ticket_db(db, sess)
+    return {
+        "session_uuid": session_uuid,
+        "ws_ticket": ticket,
+        "host_id": host.id,
+        "profile_id": prof.id,
+    }
