@@ -69,13 +69,17 @@ def test_terminal_rbac_fingerprint_pinning_and_db_ticket(client: TestClient):
     finally:
         db.close()
 
-    # Approve initial fingerprint
+    # Approve initial fingerprint (requires expected_fingerprint + confirmed=True)
     with patch("app.api.terminal.fetch_ssh_fingerprint", new_callable=AsyncMock) as mock_fp:
         mock_fp.return_value = "SHA256:TestFingerprint123"
         app_res = client.post(
             f"/api/terminal/hosts/{host_id}/fingerprint/approve",
             headers=admin_headers,
-            json={"port": 22},
+            json={
+                "port": 22,
+                "expected_fingerprint": "SHA256:TestFingerprint123",
+                "confirmed": True,
+            },
         )
         assert app_res.status_code == 200
 
@@ -85,14 +89,24 @@ def test_terminal_rbac_fingerprint_pinning_and_db_ticket(client: TestClient):
         blocked = client.post(
             f"/api/terminal/hosts/{host_id}/fingerprint/approve",
             headers=admin_headers,
-            json={"port": 22, "rotate": False},
+            json={
+                "port": 22,
+                "expected_fingerprint": "SHA256:ChangedFingerprint999",
+                "confirmed": True,
+                "rotate": False,
+            },
         )
         assert blocked.status_code == 409
 
         rotated = client.post(
             f"/api/terminal/hosts/{host_id}/fingerprint/approve",
             headers=admin_headers,
-            json={"port": 22, "rotate": True},
+            json={
+                "port": 22,
+                "expected_fingerprint": "SHA256:ChangedFingerprint999",
+                "confirmed": True,
+                "rotate": True,
+            },
         )
         assert rotated.status_code == 200
 

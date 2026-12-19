@@ -220,9 +220,20 @@ export function RemoteTerminalPage() {
             onClick={async () => {
               setError(null);
               try {
+                const inspected = await apiFetch(
+                  `/api/terminal/hosts/${selectedHost.id}/fingerprint/inspect?port=${sshPort}`
+                );
+                const ok = window.confirm(
+                  `Verify SSH Host Key Fingerprint for ${selectedHost.hostname}:\n\n${inspected.fingerprint_sha256}\n\nConfirm this matches your out-of-band trusted source?`
+                );
+                if (!ok) return;
                 await apiFetch(`/api/terminal/hosts/${selectedHost.id}/fingerprint/approve`, {
                   method: "POST",
-                  body: JSON.stringify({ port: sshPort }),
+                  body: JSON.stringify({
+                    port: sshPort,
+                    expected_fingerprint: inspected.fingerprint_sha256,
+                    confirmed: true,
+                  }),
                 });
                 await loadHosts();
               } catch (e: any) {
@@ -231,7 +242,7 @@ export function RemoteTerminalPage() {
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300"
           >
-            <KeyRound size={13} /> Verify &amp; Approve Host Key
+            <KeyRound size={13} /> Inspect &amp; Approve Host Key
           </button>
         )}
 

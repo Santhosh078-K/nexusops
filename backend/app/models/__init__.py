@@ -3,6 +3,7 @@ from app.models.models import (
     ApprovalRequest,
     AuditLog,
     BackupRecord,
+    ConnectionProfile,
     EncryptedSecret,
     HostEnrollment,
     InstalledApplication,

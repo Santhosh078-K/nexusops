@@ -43,8 +43,8 @@ def _audit(db: Session, user_id: Optional[int], action: str, target: str, detail
 
 class ApproveFingerprintIn(BaseModel):
     port: int = Field(default=22, ge=1, le=65535)
-    expected_fingerprint: Optional[str] = None
-    confirmed: bool = True
+    expected_fingerprint: str = Field(..., min_length=10, max_length=128)
+    confirmed: bool = False
     rotate: bool = False
 
 
@@ -100,7 +100,7 @@ async def approve_host_fingerprint(
         raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
 
     fp = await fetch_ssh_fingerprint(host.ip_address, payload.port)
-    if payload.expected_fingerprint and payload.expected_fingerprint != fp:
+    if payload.expected_fingerprint != fp:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Presented fingerprint does not match expected_fingerprint",
@@ -314,3 +314,214 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             await websocket.close()
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------------------
+# Bitvise-Style Connection Profiles & SFTP File Manager
+# ---------------------------------------------------------------------------
+
+class ConnectionProfileIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    host_id: int
+    ssh_username: str = Field(..., min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+    auth_method: str = Field(default="ssh_key", pattern="^(ssh_key|password)$")
+    font_size: int = Field(default=13, ge=10, le=24)
+
+
+@router.get("/api/terminal/profiles")
+def list_connection_profiles(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    from app.models.models import ConnectionProfile
+
+    rows = db.query(ConnectionProfile).order_by(ConnectionProfile.id.desc()).all()
+    return [
+        {
+            "id": p.id,
+            "name": p.name,
+            "host_id": p.host_id,
+            "ssh_username": p.ssh_username,
+            "ssh_port": p.ssh_port,
+            "auth_method": p.auth_method,
+            "font_size": p.font_size,
+        }
+        for p in rows
+    ]
+
+
+@router.post("/api/terminal/profiles", status_code=status.HTTP_201_CREATED)
+def create_connection_profile(
+    payload: ConnectionProfileIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    if db.query(ConnectionProfile).filter(ConnectionProfile.name == payload.name).first():
+        raise HTTPException(status_code=409, detail="Profile name already exists")
+    prof = ConnectionProfile(**payload.model_dump(), created_by=admin.id)
+    db.add(prof)
+    _audit(db, admin.id, "SSH_PROFILE_CREATED", prof.name, f"host_id={prof.host_id}")
+    db.commit()
+    db.refresh(prof)
+    return {"id": prof.id, "name": prof.name}
+
+
+def _validate_remote_path(path: str) -> str:
+    cleaned = (path or "/").strip()
+    if ".." in cleaned.split("/"):
+        raise HTTPException(status_code=400, detail="Path traversal ('..') is not permitted")
+    return cleaned
+
+
+@router.get("/api/terminal/sftp/{host_id}/list")
+async def sftp_list_directory(
+    host_id: int,
+    path: str = "/",
+    ssh_username: str = "ansible",
+    ssh_port: int = 22,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_path = _validate_remote_path(path)
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=ssh_port,
+            username=ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                entries = await sftp.readdir(safe_path)
+                items = [
+                    {
+                        "filename": e.filename,
+                        "is_dir": bool(e.attrs.type == asyncssh.FILEXFER_TYPE_DIRECTORY),
+                        "size": e.attrs.size or 0,
+                        "permissions": oct(e.attrs.permissions or 0)[-3:],
+                    }
+                    for e in entries
+                    if e.filename not in {".", ".."}
+                ]
+                _audit(db, admin.id, "SFTP_LIST", host.hostname, f"path={safe_path}")
+                db.commit()
+                return {"path": safe_path, "items": items}
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP connection or directory listing failed")
+
+
+class SftpMkdirIn(BaseModel):
+    path: str = Field(..., min_length=1, max_length=512)
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+
+
+class SftpDeleteIn(BaseModel):
+    path: str = Field(..., min_length=1, max_length=512)
+    confirmed: bool = False
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+
+
+@router.post("/api/terminal/sftp/{host_id}/mkdir")
+async def sftp_mkdir(
+    host_id: int,
+    payload: SftpMkdirIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_path = _validate_remote_path(payload.path)
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=payload.ssh_port,
+            username=payload.ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.mkdir(safe_path)
+                _audit(db, admin.id, "SFTP_MKDIR", host.hostname, f"path={safe_path}")
+                db.commit()
+                return {"status": "created", "path": safe_path}
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP mkdir failed")
+
+
+@router.post("/api/terminal/sftp/{host_id}/delete")
+async def sftp_delete(
+    host_id: int,
+    payload: SftpDeleteIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    if not payload.confirmed:
+        raise HTTPException(status_code=400, detail="Explicit confirmation required to delete remote file")
+    safe_path = _validate_remote_path(payload.path)
+    if safe_path in {"/", "/etc", "/bin", "/usr", "/var", "/home"}:
+        raise HTTPException(status_code=403, detail="Cannot delete protected system directory")
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=payload.ssh_port,
+            username=payload.ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.remove(safe_path)
+                _audit(db, admin.id, "SFTP_DELETE", host.hostname, f"path={safe_path}")
+                db.commit()
+                return {"status": "deleted", "path": safe_path}
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP delete failed")
+
+
+class TunnelValidateIn(BaseModel):
+    host_id: int
+    tunnel_type: str = Field(..., pattern="^(local|remote|dynamic)$")
+    bind_address: str = Field(default="127.0.0.1")
+    listen_port: int = Field(..., ge=1024, le=65535)
+    target_host: Optional[str] = "127.0.0.1"
+    target_port: Optional[int] = Field(default=None, ge=1, le=65535)
+
+
+@router.post("/api/terminal/tunnels/validate")
+def validate_ssh_tunnel(
+    payload: TunnelValidateIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    if payload.bind_address not in {"127.0.0.1", "localhost"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Unrestricted bind_address is forbidden; bind to 127.0.0.1 or localhost only",
+        )
+    _audit(
+        db,
+        admin.id,
+        "SSH_TUNNEL_VALIDATED",
+        f"host:{payload.host_id}",
+        f"type={payload.tunnel_type}, port={payload.listen_port}",
+    )
+    db.commit()
+    return {"valid": True, "tunnel_type": payload.tunnel_type, "listen_port": payload.listen_port}

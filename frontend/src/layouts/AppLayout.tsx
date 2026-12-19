@@ -176,10 +176,10 @@ export function AppLayout({
           </div>
           <div>
             <div className="text-sm font-bold tracking-wider text-white leading-tight">
-              INFRA CORE
+              NexusOps
             </div>
             <div className="text-[10px] text-slate-400 leading-tight">
-              Automate • Monitor • Optimize
+              Smart Infrastructure. Simplified Operations.
             </div>
           </div>
         </div>
