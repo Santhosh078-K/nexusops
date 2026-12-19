@@ -16,6 +16,7 @@ import { MonitoringPage } from "./monitoring/MonitoringPage";
 import { OnboardingPage } from "./onboarding/OnboardingPage";
 import { AiAssistantPage } from "./ai/AiAssistantPage";
 import { RemoteTerminalPage } from "./terminal/RemoteTerminalPage";
+import { RdpPage } from "./rdp/RdpPage";
 import { clearToken, fetchMe, getToken } from "./services/api";
 import type { User } from "./types";
 
@@ -88,7 +89,8 @@ export function App() {
       {activeSection === "onboarding" && <OnboardingPage />}
       {activeSection === "ai" && <AiAssistantPage />}
       {activeSection === "terminal" && <RemoteTerminalPage />}
-      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && activeSection !== "users" && activeSection !== "audit" && activeSection !== "settings" && activeSection !== "monitoring" && activeSection !== "onboarding" && activeSection !== "ai" && activeSection !== "terminal" && (
+      {activeSection === "rdp" && <RdpPage />}
+      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && activeSection !== "users" && activeSection !== "audit" && activeSection !== "settings" && activeSection !== "monitoring" && activeSection !== "onboarding" && activeSection !== "ai" && activeSection !== "terminal" && activeSection !== "rdp" && (
         <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center">
           <h3 className="text-lg font-semibold text-white capitalize mb-2">
             {activeSection} Module

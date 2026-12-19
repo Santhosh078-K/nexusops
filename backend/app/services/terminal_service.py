@@ -110,3 +110,27 @@ async def fetch_ssh_fingerprint(ip_address: str, port: int = 22) -> str:
     if not key:
         raise HTTPException(status_code=502, detail="Could not retrieve SSH host key")
     return key.get_fingerprint("sha256")
+
+
+def build_ssh_auth_kwargs(db: Session, profile_id: Optional[int], default_key_path) -> dict:
+    """Build AsyncSSH authentication kwargs from an encrypted ConnectionProfile."""
+    from app.models.models import ConnectionProfile
+    from app.services.enterprise_service import decrypt_secret
+
+    if not profile_id:
+        return {"client_keys": [str(default_key_path)] if default_key_path.exists() else []}
+
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        return {"client_keys": [str(default_key_path)] if default_key_path.exists() else []}
+
+    if prof.auth_method == "password" and prof.encrypted_password:
+        return {"password": decrypt_secret(prof.encrypted_password)}
+
+    if prof.auth_method == "ssh_key" and prof.encrypted_private_key:
+        pem = decrypt_secret(prof.encrypted_private_key)
+        passphrase = decrypt_secret(prof.encrypted_passphrase) if prof.encrypted_passphrase else None
+        key_obj = asyncssh.import_private_key(pem, passphrase=passphrase)
+        return {"client_keys": [key_obj]}
+
+    return {"client_keys": [str(default_key_path)] if default_key_path.exists() else []}

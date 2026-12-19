@@ -15,6 +15,7 @@ from app.models.models import (
     Notification,
     OllamaConfig,
     Playbook,
+    RdpConnectionProfile,
     RemoteTerminalSession,
     RoleDefinition,
     Schedule,

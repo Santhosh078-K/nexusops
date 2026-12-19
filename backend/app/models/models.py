@@ -605,6 +605,9 @@ class RemoteTerminalSession(Base):
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    profile_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("connection_profiles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     ssh_username: Mapped[str] = mapped_column(String(128), nullable=False)
     ssh_port: Mapped[int] = mapped_column(Integer, nullable=False, default=22)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)  # pending, active, closed, timeout, failed
@@ -633,6 +636,31 @@ class ConnectionProfile(Base):
     encrypted_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     encrypted_private_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     encrypted_passphrase: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_connected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RdpConnectionProfile(Base):
+    __tablename__ = "rdp_connection_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    rdp_port: Mapped[int] = mapped_column(Integer, nullable=False, default=3389)
+    username: Mapped[str] = mapped_column(String(128), nullable=False)
+    encrypted_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    domain: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    resolution: Mapped[str] = mapped_column(String(32), nullable=False, default="1920x1080")
+    color_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=24)
+    clipboard_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    file_transfer_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    nla_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_connected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True

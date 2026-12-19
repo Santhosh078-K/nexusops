@@ -28,6 +28,7 @@ export type NavSection =
   | "onboarding"
   | "monitoring"
   | "terminal"
+  | "rdp"
   | "playbooks"
   | "studio"
   | "recommendations"
@@ -69,6 +70,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "inventory", label: "Inventory", icon: Server },
       { id: "onboarding", label: "Host Onboarding", icon: Server, adminOnly: true },
       { id: "terminal", label: "Remote Terminal", icon: Workflow, adminOnly: true },
+      { id: "rdp", label: "Windows RDP", icon: Activity, adminOnly: true },
       { id: "monitoring", label: "Zabbix Monitoring", icon: Activity },
     ],
   },

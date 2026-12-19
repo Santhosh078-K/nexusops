@@ -1,0 +1,32 @@
+services:
+  guacd:
+    image: guacamole/guacd:1.5.5
+    container_name: nexusops-guacd
+    restart: unless-stopped
+    networks:
+      - nexusops_rdp_net
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 4822 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  guacamole:
+    image: guacamole/guacamole:1.5.5
+    container_name: nexusops-guacamole
+    restart: unless-stopped
+    depends_on:
+      guacd:
+        condition: service_healthy
+    environment:
+      GUACD_HOSTNAME: guacd
+      GUACD_PORT: 4822
+      JSON_SECRET_KEY: ${GUACAMOLE_JSON_SECRET_KEY:-change-this-32-hex-char-secret-key}
+    ports:
+      - "${GUACAMOLE_PORT:-8085}:8080"
+    networks:
+      - nexusops_rdp_net
+
+networks:
+  nexusops_rdp_net:
+    driver: bridge

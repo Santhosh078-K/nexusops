@@ -25,6 +25,7 @@ from app.services.terminal_service import (
     IDLE_TIMEOUT_SECONDS,
     MAX_SESSION_DURATION_SECONDS,
     PinnedHostKeyClient,
+    build_ssh_auth_kwargs,
     consume_ws_ticket_db,
     enforce_session_limit,
     fetch_ssh_fingerprint,
@@ -234,14 +235,14 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             return
 
         priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-        client_keys = [str(priv_key)] if priv_key.exists() else []
+        auth_kwargs = build_ssh_auth_kwargs(db, sess.profile_id, priv_key)
 
         conn = await asyncssh.connect(
             host.ip_address,
             port=sess.ssh_port,
             username=sess.ssh_username,
-            client_keys=client_keys,
             client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            **auth_kwargs,
         )
         register_active_connection(session_uuid, conn)
 
@@ -1015,6 +1016,7 @@ def connect_using_profile(
         session_uuid=session_uuid,
         host_id=host.id,
         user_id=admin.id,
+        profile_id=prof.id,
         ssh_username=prof.ssh_username,
         ssh_port=prof.ssh_port,
         status="pending",
@@ -1032,3 +1034,68 @@ def connect_using_profile(
         "host_id": host.id,
         "profile_id": prof.id,
     }
+
+
+@router.get("/api/terminal/profiles/{profile_id}")
+def get_connection_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    p = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    return {
+        "id": p.id,
+        "name": p.name,
+        "host_id": p.host_id,
+        "ssh_username": p.ssh_username,
+        "ssh_port": p.ssh_port,
+        "auth_method": p.auth_method,
+        "font_size": p.font_size,
+        "is_favorite": p.is_favorite,
+        "description": p.description,
+        "tags": p.tags,
+        "last_connected_at": p.last_connected_at.isoformat() if p.last_connected_at else None,
+    }
+
+
+@router.post("/api/terminal/profiles/{profile_id}/test")
+async def test_connection_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    host = db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == prof.host_id).first()
+    if not host or not fp:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Host not found or SSH fingerprint not verified",
+        )
+
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    try:
+        auth_kwargs = build_ssh_auth_kwargs(db, prof.id, priv_key)
+        async with asyncssh.connect(
+            host.ip_address,
+            port=prof.ssh_port,
+            username=prof.ssh_username,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            **auth_kwargs,
+        ):
+            pass
+        _audit(db, admin.id, "SSH_PROFILE_TEST_SUCCESS", prof.name, f"host={host.hostname}")
+        db.commit()
+        return {"connected": True, "profile_id": prof.id, "hostname": host.hostname}
+    except Exception:
+        _audit(db, admin.id, "SSH_PROFILE_TEST_FAILED", prof.name, f"host={host.hostname}")
+        db.commit()
+        raise HTTPException(status_code=502, detail="SSH authentication or host-key verification failed")
