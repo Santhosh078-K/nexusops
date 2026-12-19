@@ -575,3 +575,39 @@ class OllamaConfig(Base):
     is_connected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SshHostFingerprint(Base):
+    __tablename__ = "ssh_host_fingerprints"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False, default=22)
+    fingerprint_sha256: Mapped[str] = mapped_column(String(128), nullable=False)
+    approved_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RemoteTerminalSession(Base):
+    __tablename__ = "remote_terminal_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    session_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ssh_username: Mapped[str] = mapped_column(String(128), nullable=False)
+    ssh_port: Mapped[int] = mapped_column(Integer, nullable=False, default=22)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)  # pending, active, closed, timeout, failed
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    close_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
