@@ -4,30 +4,77 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from app.core.config import get_settings
 
-settings = get_settings()
 BACKUP_DIR = Path(__file__).resolve().parents[2] / "data" / "backups"
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _get_fernet() -> Fernet:
-    key_bytes = hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest()
+class CredentialEncryptionError(RuntimeError):
+    """Raised when credential encryption/decryption configuration is missing or invalid."""
+
+
+def _fernet_from_secret_key(secret_key: str) -> Fernet:
+    key_bytes = hashlib.sha256(secret_key.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(key_bytes))
 
 
+def _get_multi_fernet() -> MultiFernet:
+    """Build a MultiFernet preferring dedicated CREDENTIAL_ENCRYPTION_KEY.
+
+    Falls back to SECRET_KEY-derived key for decrypting legacy secrets created
+    before CREDENTIAL_ENCRYPTION_KEY was introduced. New encryptions always use
+    the primary (first) key.
+    """
+    settings = get_settings()
+    fernets: list[Fernet] = []
+
+    dedicated = settings.CREDENTIAL_ENCRYPTION_KEY.strip()
+    if dedicated:
+        try:
+            fernets.append(Fernet(dedicated.encode("utf-8")))
+        except Exception as exc:
+            raise CredentialEncryptionError(
+                "CREDENTIAL_ENCRYPTION_KEY is invalid; expected a URL-safe base64 32-byte Fernet key."
+            ) from exc
+
+    secret_key = settings.SECRET_KEY.strip()
+    if secret_key:
+        fernets.append(_fernet_from_secret_key(secret_key))
+
+    if not fernets:
+        raise CredentialEncryptionError(
+            "No credential encryption key configured (set CREDENTIAL_ENCRYPTION_KEY)."
+        )
+
+    return MultiFernet(fernets)
+
+
 def encrypt_secret(plaintext: str) -> str:
-    return _get_fernet().encrypt(plaintext.encode("utf-8")).decode("utf-8")
+    return _get_multi_fernet().encrypt(plaintext.encode("utf-8")).decode("utf-8")
 
 
 def decrypt_secret(ciphertext: str) -> str:
-    return _get_fernet().decrypt(ciphertext.encode("utf-8")).decode("utf-8")
+    if not ciphertext:
+        raise CredentialEncryptionError("Encrypted credential payload is empty.")
+    try:
+        return _get_multi_fernet().decrypt(ciphertext.encode("utf-8")).decode("utf-8")
+    except InvalidToken as exc:
+        raise CredentialEncryptionError(
+            "Failed to decrypt stored credential with configured encryption key."
+        ) from exc
+
+
+def rotate_secret_ciphertext(ciphertext: str) -> str:
+    """Re-encrypt an existing ciphertext using the primary encryption key."""
+    return _get_multi_fernet().rotate(ciphertext.encode("utf-8")).decode("utf-8")
 
 
 def create_sqlite_backup() -> tuple[str, str, int, str]:
     """Create a consistent SQLite backup using sqlite3.Connection.backup()."""
+    settings = get_settings()
     db_path = settings.DATABASE_URL.replace("sqlite:///", "", 1)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     filename = f"nexusops_backup_{ts}.db"

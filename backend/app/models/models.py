@@ -666,3 +666,73 @@ class RdpConnectionProfile(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SshTunnelProfile(Base):
+    __tablename__ = "ssh_tunnel_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    profile_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("connection_profiles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    ssh_username: Mapped[str] = mapped_column(String(128), nullable=False)
+    ssh_port: Mapped[int] = mapped_column(Integer, nullable=False, default=22)
+    tunnel_type: Mapped[str] = mapped_column(String(16), nullable=False)  # local, remote, dynamic
+    bind_address: Mapped[str] = mapped_column(String(64), nullable=False, default="127.0.0.1")
+    listen_port: Mapped[int] = mapped_column(Integer, nullable=False)
+    target_host: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    target_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="stopped")  # stopped, active, failed
+    active_tunnel_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    last_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SftpTransferLog(Base):
+    __tablename__ = "sftp_transfer_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    profile_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("connection_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    operation: Mapped[str] = mapped_column(String(32), nullable=False)  # upload, download, mkdir, rename, chmod, delete
+    remote_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="success")  # success, failed, cancelled
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RdpSession(Base):
+    __tablename__ = "rdp_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    session_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    profile_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("rdp_connection_profiles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    host_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    guacamole_connection_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)  # active, closed, failed
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    close_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

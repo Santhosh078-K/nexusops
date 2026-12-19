@@ -11,11 +11,13 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Monitor,
   Package,
   Search,
   Server,
   Settings,
   ShieldCheck,
+  Terminal,
   Users,
   Workflow,
   X,
@@ -29,6 +31,7 @@ export type NavSection =
   | "monitoring"
   | "terminal"
   | "rdp"
+  | "remote"
   | "playbooks"
   | "studio"
   | "recommendations"
@@ -69,8 +72,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "inventory", label: "Inventory", icon: Server },
       { id: "onboarding", label: "Host Onboarding", icon: Server, adminOnly: true },
-      { id: "terminal", label: "Remote Terminal", icon: Workflow, adminOnly: true },
-      { id: "rdp", label: "Windows RDP", icon: Activity, adminOnly: true },
+      { id: "remote", label: "Remote Access", icon: Terminal, adminOnly: true },
+      { id: "rdp", label: "Windows RDP", icon: Monitor, adminOnly: true },
       { id: "monitoring", label: "Zabbix Monitoring", icon: Activity },
     ],
   },

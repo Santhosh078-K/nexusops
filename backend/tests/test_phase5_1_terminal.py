@@ -208,7 +208,7 @@ def test_phase1_ssh_client_manager_profiles_and_credentials(client: TestClient):
     finally:
         db.close()
 
-    # Create profile
+    # Create profile (ssh_key default without key -> connect must fail closed with 400)
     res = client.post(
         "/api/terminal/profiles",
         headers=admin_headers,
@@ -216,6 +216,23 @@ def test_phase1_ssh_client_manager_profiles_and_credentials(client: TestClient):
     )
     assert res.status_code == 201
     pid = res.json()["id"]
+
+    fail_closed = client.post(f"/api/terminal/profiles/{pid}/connect", headers=admin_headers)
+    assert fail_closed.status_code == 400
+
+    # Switch profile to password auth and store encrypted password
+    upd = client.put(
+        f"/api/terminal/profiles/{pid}",
+        headers=admin_headers,
+        json={
+            "name": "Manager-Test",
+            "host_id": host_id,
+            "ssh_username": "ansible",
+            "ssh_port": 22,
+            "auth_method": "password",
+        },
+    )
+    assert upd.status_code == 200
 
     # Toggle favourite
     fav = client.post(f"/api/terminal/profiles/{pid}/favorite", headers=admin_headers)
@@ -237,7 +254,7 @@ def test_phase1_ssh_client_manager_profiles_and_credentials(client: TestClient):
     assert dup.status_code == 201
     dup_id = dup.json()["id"]
 
-    # Connect using saved profile
+    # Connect using saved password profile
     conn_res = client.post(f"/api/terminal/profiles/{pid}/connect", headers=admin_headers)
     assert conn_res.status_code == 201
     assert "ws_ticket" in conn_res.json()

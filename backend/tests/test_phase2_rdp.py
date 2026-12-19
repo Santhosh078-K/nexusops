@@ -92,10 +92,24 @@ def test_rdp_profile_crud_encryption_and_rbac(client: TestClient):
         assert t_res.status_code == 200
         assert t_res.json()["reachable"] is True
 
-    # Connect RDP
-    c_res = client.post(f"/api/rdp/profiles/{pid}/connect", headers=admin_headers)
+    # Connect RDP fails cleanly (503) when Guacamole gateway is not configured
+    c_unconf = client.post(f"/api/rdp/profiles/{pid}/connect", headers=admin_headers)
+    assert c_unconf.status_code == 503
+
+    # Connect RDP succeeds with mocked Guacamole token exchange (never placeholder URL)
+    fake_guac = {
+        "connection_id": f"nexusops-{pid}-test",
+        "client_identifier": "bmV4dXNvcHM=",
+        "client_url": "https://guac.local/#/client/bmV4dXNvcHM%3D?token=tok123",
+        "expires_at": "2030-01-01T00:00:00+00:00",
+    }
+    with patch("app.api.rdp.create_guacamole_rdp_session", return_value=fake_guac):
+        c_res = client.post(f"/api/rdp/profiles/{pid}/connect", headers=admin_headers)
     assert c_res.status_code == 200
-    assert "guacamole_url" in c_res.json()
+    body = c_res.json()
+    assert body["client_url"] == fake_guac["client_url"]
+    assert "session_uuid" in body
+    assert client.post(f"/api/rdp/sessions/{body['session_uuid']}/close", headers=admin_headers).status_code == 200
 
     # Cleanup
     assert client.delete(f"/api/rdp/profiles/{pid}", headers=admin_headers).status_code == 204

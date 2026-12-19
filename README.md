@@ -143,3 +143,14 @@ cp nexusops_backup.db nexusops/backend/data/nexusops.db
 - Uploaded executables are never executed on the NexusOps control node.
 - Path traversal, symlink escapes, and unapproved EXE silent arguments are blocked at the API layer.
 - If a deployment fails on specific hosts, use **Retry Failed** in the **Deployment Job Centre** to re-run only the failed hosts.
+
+---
+
+## Phase 2.1: Unified Remote Access Client (SSH, SFTP, Tunnels & Windows RDP)
+
+- **SSH Client Manager:** Saved SSH connection profiles linked to inventory hosts with `MultiFernet` encrypted credentials (`CREDENTIAL_ENCRYPTION_KEY`), fail-closed authentication (never silently falling back to the global control-node key), out-of-band SHA-256 host-key verification and explicit rotation, ownership enforcement, favourites, and recents.
+- **Multi-Tab SSH Terminal:** Independent `xterm.js` tabs over authenticated WebSockets (`Origin` allowlist + atomic single-use DB-backed tickets), live resize, themes, font size controls, copy/paste (`Ctrl+Shift+C`/`Ctrl+Shift+V`), reconnect, fullscreen, duration tracking, and session history.
+- **Dual-Pane SFTP File Manager:** Local staging/drag-drop upload queue (`XMLHttpRequest` progress, cancel, retry), remote directory browsing, download, mkdir, rename, chmod, confirmed delete, strict POSIX path validation, and persisted `SftpTransferLog` history.
+- **SSH Port Forwarding:** Saved `SshTunnelProfile` CRUD for real AsyncSSH local (`-L`), remote (`-R`), and dynamic SOCKS5 (`-D`) tunnels bound strictly to loopback (`127.0.0.1`/`localhost`) with optional `SSH_TUNNEL_ALLOWED_TARGETS` allowlist and clean shutdown teardown.
+- **Windows Remote Desktop (RDP):** Official Apache Guacamole `guacamole-auth-json` integration (`AES-128-CBC` + `HMAC-SHA256`), profile CRUD, NLA & strict cert defaults, multi-session HTML5 iframe viewer tabs, and `RdpSession` auditing. Fails cleanly with HTTP `503`/`502` when Guacamole is unconfigured or unreachable.
+- **Offline Deployment Guide:** See [docs/OFFLINE_RDP_GUACAMOLE.md](docs/OFFLINE_RDP_GUACAMOLE.md) for offline Docker image transfer, Nginx TLS reverse proxy setup, `GUACAMOLE_JSON_SECRET_KEY`, and `CREDENTIAL_ENCRYPTION_KEY` rotation/recovery.

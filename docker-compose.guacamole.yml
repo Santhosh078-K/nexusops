@@ -10,6 +10,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
+    # guacd is intentionally NOT exposed to the host or LAN; only the guacamole
+    # web gateway container can reach guacd:4822 over the internal bridge network.
 
   guacamole:
     image: guacamole/guacamole:1.5.5
@@ -20,12 +22,22 @@ services:
         condition: service_healthy
     environment:
       GUACD_HOSTNAME: guacd
-      GUACD_PORT: 4822
-      JSON_SECRET_KEY: ${GUACAMOLE_JSON_SECRET_KEY:-change-this-32-hex-char-secret-key}
+      GUACD_PORT: "4822"
+      # REQUIRED: 32 hex chars (128-bit key). Generate with: openssl rand -hex 16
+      JSON_SECRET_KEY: ${GUACAMOLE_JSON_SECRET_KEY:?GUACAMOLE_JSON_SECRET_KEY must be set to a 32-hex-char secret}
+      # Optional: restrict client session timeout (minutes)
+      API_SESSION_TIMEOUT: ${GUACAMOLE_SESSION_TIMEOUT_MINUTES:-60}
+    # Bind to loopback by default; place behind Nginx TLS reverse proxy for LAN access.
+    # Default port 8088 avoids conflict with Zabbix Web on 8085 and Portainer on 8000/9443.
     ports:
-      - "${GUACAMOLE_PORT:-8085}:8080"
+      - "${GUACAMOLE_BIND_HOST:-127.0.0.1}:${GUACAMOLE_PORT:-8088}:8080"
     networks:
       - nexusops_rdp_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/guacamole/ >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
 
 networks:
   nexusops_rdp_net:

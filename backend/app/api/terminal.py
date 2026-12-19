@@ -1,46 +1,172 @@
 import asyncio
 import json
+import os
+import posixpath
+import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 import asyncssh
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal, get_db
-from app.core.deps import require_admin, require_viewer
+from app.core.deps import require_admin
 from app.models.models import (
     AuditLog,
+    ConnectionProfile,
     InventoryHost,
     RemoteTerminalSession,
+    SftpTransferLog,
     SshHostFingerprint,
+    SshTunnelProfile,
     User,
 )
+from app.services.enterprise_service import CredentialEncryptionError, encrypt_secret
 from app.services.onboarding_service import SSH_KEY_DIR
+from app.services.software_service import redact_secrets
 from app.services.terminal_service import (
     IDLE_TIMEOUT_SECONDS,
     MAX_SESSION_DURATION_SECONDS,
+    PROTECTED_DELETE_PATHS,
     PinnedHostKeyClient,
     build_ssh_auth_kwargs,
     consume_ws_ticket_db,
     enforce_session_limit,
     fetch_ssh_fingerprint,
+    get_active_tunnels,
     issue_ws_ticket_db,
     register_active_connection,
+    register_active_tunnel,
+    stop_active_tunnel,
     unregister_active_connection,
+    validate_remote_path,
+    validate_tunnel_config,
 )
 
 settings = get_settings()
-router = APIRouter(tags=["Remote SSH Terminal"])
+router = APIRouter(tags=["Remote Access (SSH, SFTP, Tunnels, WinRM)"])
+
+_DEFAULT_KEY_PATH = SSH_KEY_DIR / "nexusops_ed25519"
 
 
 def _audit(db: Session, user_id: Optional[int], action: str, target: str, details: str) -> None:
-    db.add(AuditLog(user_id=user_id, action=action, target=target, details=details))
+    db.add(AuditLog(user_id=user_id, action=action, target=target, details=redact_secrets(details)))
 
+
+def _log_sftp(
+    db: Session,
+    host_id: int,
+    user_id: int,
+    profile_id: Optional[int],
+    operation: str,
+    remote_path: str,
+    size_bytes: int,
+    op_status: str,
+    error_message: Optional[str] = None,
+) -> None:
+    db.add(
+        SftpTransferLog(
+            host_id=host_id,
+            user_id=user_id,
+            profile_id=profile_id,
+            operation=operation,
+            remote_path=remote_path,
+            size_bytes=size_bytes,
+            status=op_status,
+            error_message=redact_secrets(error_message) if error_message else None,
+        )
+    )
+
+
+def _get_owned_profile(db: Session, profile_id: int, user: User) -> ConnectionProfile:
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    if prof.created_by is not None and prof.created_by != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to access this connection profile")
+    return prof
+
+
+def _serialize_profile(p: ConnectionProfile, host_map: dict[int, InventoryHost], fp_ids: set[int]) -> dict:
+    host = host_map.get(p.host_id)
+    return {
+        "id": p.id,
+        "name": p.name,
+        "host_id": p.host_id,
+        "hostname": host.hostname if host else None,
+        "ip_address": host.ip_address if host else None,
+        "host_status": host.status if host else "unknown",
+        "fingerprint_verified": p.host_id in fp_ids,
+        "ssh_username": p.ssh_username,
+        "ssh_port": p.ssh_port,
+        "auth_method": p.auth_method,
+        "font_size": p.font_size,
+        "is_favorite": p.is_favorite,
+        "description": p.description,
+        "tags": p.tags,
+        "has_password": bool(p.encrypted_password),
+        "has_private_key": bool(p.encrypted_private_key),
+        "has_passphrase": bool(p.encrypted_passphrase),
+        "last_connected_at": p.last_connected_at.isoformat() if p.last_connected_at else None,
+        "created_by": p.created_by,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+    }
+
+
+def _require_verified_linux_host(db: Session, host_id: int) -> tuple[InventoryHost, SshHostFingerprint]:
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    if not host or host.connection_type != "ssh":
+        raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).first()
+    if not fp:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Host SSH fingerprint is not verified. Approve host key before connecting.",
+        )
+    return host, fp
+
+
+def _resolve_connect_target(
+    db: Session,
+    host_id: int,
+    profile_id: Optional[int],
+    ssh_username: str,
+    ssh_port: int,
+    admin: User,
+) -> tuple[InventoryHost, SshHostFingerprint, str, int, dict]:
+    if profile_id is not None:
+        prof = _get_owned_profile(db, profile_id, admin)
+        if prof.host_id != host_id:
+            raise HTTPException(status_code=400, detail="profile_id does not match host_id")
+        host, fp = _require_verified_linux_host(db, prof.host_id)
+        auth_kwargs = build_ssh_auth_kwargs(db, prof.id, _DEFAULT_KEY_PATH)
+        return host, fp, prof.ssh_username, prof.ssh_port, auth_kwargs
+
+    host, fp = _require_verified_linux_host(db, host_id)
+    auth_kwargs = build_ssh_auth_kwargs(db, None, _DEFAULT_KEY_PATH)
+    return host, fp, ssh_username, ssh_port, auth_kwargs
+
+
+# ---------------------------------------------------------------------------
+# Linux Hosts & SSH Host-Key Fingerprints
+# ---------------------------------------------------------------------------
 
 class ApproveFingerprintIn(BaseModel):
     port: int = Field(default=22, ge=1, le=65535)
@@ -53,11 +179,12 @@ class CreateSessionIn(BaseModel):
     host_id: int
     ssh_username: str = Field(..., min_length=1, max_length=128)
     ssh_port: int = Field(default=22, ge=1, le=65535)
+    profile_id: Optional[int] = None
 
 
 @router.get("/api/terminal/hosts")
 def list_linux_terminal_hosts(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    hosts = db.query(InventoryHost).filter(InventoryHost.connection_type == "ssh").all()
+    hosts = db.query(InventoryHost).filter(InventoryHost.connection_type == "ssh").order_by(InventoryHost.hostname.asc()).all()
     fps = {f.host_id: f for f in db.query(SshHostFingerprint).all()}
     return [
         {
@@ -68,6 +195,8 @@ def list_linux_terminal_hosts(db: Session = Depends(get_db), _: User = Depends(r
             "status": h.status,
             "fingerprint_verified": h.id in fps,
             "fingerprint_sha256": fps[h.id].fingerprint_sha256 if h.id in fps else None,
+            "fingerprint_port": fps[h.id].port if h.id in fps else None,
+            "fingerprint_approved_at": fps[h.id].approved_at.isoformat() if h.id in fps and fps[h.id].approved_at else None,
         }
         for h in hosts
     ]
@@ -76,7 +205,7 @@ def list_linux_terminal_hosts(db: Session = Depends(get_db), _: User = Depends(r
 @router.get("/api/terminal/hosts/{host_id}/fingerprint/inspect")
 async def inspect_host_fingerprint(
     host_id: int,
-    port: int = 22,
+    port: int = Query(default=22, ge=1, le=65535),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
@@ -101,7 +230,7 @@ async def approve_host_fingerprint(
         raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
 
     fp = await fetch_ssh_fingerprint(host.ip_address, payload.port)
-    if payload.expected_fingerprint != fp:
+    if payload.expected_fingerprint.strip() != fp:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Presented fingerprint does not match expected_fingerprint",
@@ -113,10 +242,12 @@ async def approve_host_fingerprint(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Host already has an approved fingerprint. Set rotate=true to explicitly rotate.",
             )
+        old_fp = existing.fingerprint_sha256
         existing.fingerprint_sha256 = fp
         existing.port = payload.port
         existing.approved_by = admin.id
         existing.approved_at = datetime.now(timezone.utc)
+        _audit(db, admin.id, "SSH_FINGERPRINT_ROTATED", host.hostname, f"old={old_fp}, new={fp}")
     else:
         db.add(
             SshHostFingerprint(
@@ -128,10 +259,14 @@ async def approve_host_fingerprint(
                 approved_by=admin.id,
             )
         )
-    _audit(db, admin.id, "SSH_FINGERPRINT_APPROVED", host.hostname, f"sha256={fp}")
+        _audit(db, admin.id, "SSH_FINGERPRINT_APPROVED", host.hostname, f"sha256={fp}")
     db.commit()
     return {"host_id": host.id, "fingerprint_sha256": fp}
 
+
+# ---------------------------------------------------------------------------
+# SSH Terminal Sessions & WebSocket Proxy
+# ---------------------------------------------------------------------------
 
 @router.post("/api/terminal/sessions", status_code=status.HTTP_201_CREATED)
 def create_terminal_session(
@@ -139,17 +274,14 @@ def create_terminal_session(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
-    if not host or host.connection_type != "ssh":
-        raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
-
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).first()
-    if not fp:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Host SSH fingerprint is not verified. Approve host key before connecting.",
-        )
-
+    host, _fp, ssh_user, ssh_port, _auth = _resolve_connect_target(
+        db,
+        payload.host_id,
+        payload.profile_id,
+        payload.ssh_username,
+        payload.ssh_port,
+        admin,
+    )
     enforce_session_limit(db, admin.id)
 
     session_uuid = str(uuid.uuid4())
@@ -157,8 +289,9 @@ def create_terminal_session(
         session_uuid=session_uuid,
         host_id=host.id,
         user_id=admin.id,
-        ssh_username=payload.ssh_username,
-        ssh_port=payload.ssh_port,
+        profile_id=payload.profile_id,
+        ssh_username=ssh_user,
+        ssh_port=ssh_port,
         status="pending",
     )
     db.add(sess)
@@ -167,27 +300,54 @@ def create_terminal_session(
     db.refresh(sess)
 
     ticket = issue_ws_ticket_db(db, sess)
-    return {"session_uuid": session_uuid, "ws_ticket": ticket, "host_id": host.id}
+    return {
+        "session_uuid": session_uuid,
+        "ws_ticket": ticket,
+        "host_id": host.id,
+        "hostname": host.hostname,
+        "ssh_username": ssh_user,
+        "ssh_port": ssh_port,
+    }
 
 
 @router.get("/api/terminal/sessions")
-def list_terminal_sessions(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    rows = db.query(RemoteTerminalSession).order_by(RemoteTerminalSession.id.desc()).limit(50).all()
-    return [
-        {
-            "id": r.id,
-            "session_uuid": r.session_uuid,
-            "host_id": r.host_id,
-            "user_id": r.user_id,
-            "ssh_username": r.ssh_username,
-            "ssh_port": r.ssh_port,
-            "status": r.status,
-            "started_at": r.started_at.isoformat(),
-            "ended_at": r.ended_at.isoformat() if r.ended_at else None,
-            "close_reason": r.close_reason,
-        }
-        for r in rows
-    ]
+def list_terminal_sessions(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    q = db.query(RemoteTerminalSession).filter(RemoteTerminalSession.user_id == admin.id)
+    if status_filter:
+        q = q.filter(RemoteTerminalSession.status == status_filter)
+    rows = q.order_by(RemoteTerminalSession.id.desc()).offset(offset).limit(limit).all()
+    host_map = {h.id: h for h in db.query(InventoryHost).all()}
+    now = datetime.now(timezone.utc)
+    result = []
+    for r in rows:
+        started = r.started_at if r.started_at.tzinfo else r.started_at.replace(tzinfo=timezone.utc)
+        ended = (r.ended_at if r.ended_at.tzinfo else r.ended_at.replace(tzinfo=timezone.utc)) if r.ended_at else now
+        host = host_map.get(r.host_id)
+        result.append(
+            {
+                "id": r.id,
+                "session_uuid": r.session_uuid,
+                "host_id": r.host_id,
+                "hostname": host.hostname if host else None,
+                "ip_address": host.ip_address if host else None,
+                "user_id": r.user_id,
+                "profile_id": r.profile_id,
+                "ssh_username": r.ssh_username,
+                "ssh_port": r.ssh_port,
+                "status": r.status,
+                "started_at": r.started_at.isoformat(),
+                "ended_at": r.ended_at.isoformat() if r.ended_at else None,
+                "duration_seconds": max(0, int((ended - started).total_seconds())),
+                "close_reason": r.close_reason,
+            }
+        )
+    return result
 
 
 @router.post("/api/terminal/sessions/{session_uuid}/close")
@@ -199,8 +359,11 @@ def close_terminal_session(
     sess = db.query(RemoteTerminalSession).filter(RemoteTerminalSession.session_uuid == session_uuid).first()
     if not sess:
         raise HTTPException(status_code=404, detail="Terminal session not found")
+    if sess.user_id != admin.id:
+        raise HTTPException(status_code=403, detail="Not authorized to terminate this session")
     unregister_active_connection(session_uuid)
     sess.status = "closed"
+    sess.ws_ticket_hash = None
     sess.ended_at = datetime.now(timezone.utc)
     sess.close_reason = "Terminated by administrator"
     _audit(db, admin.id, "TERMINAL_SESSION_CLOSED", session_uuid, "Closed via API")
@@ -218,6 +381,8 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
     db = SessionLocal()
     conn: Optional[asyncssh.SSHClientConnection] = None
     user_id: Optional[int] = None
+    close_reason = "Disconnected"
+    final_status = "closed"
     try:
         sess = consume_ws_ticket_db(db, session_uuid, ticket)
         if not sess:
@@ -230,12 +395,13 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
         host = db.query(InventoryHost).filter(InventoryHost.id == sess.host_id).first()
         fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == sess.host_id).first()
         if not host or not fp:
+            final_status = "failed"
+            close_reason = "Host or fingerprint unavailable"
             await websocket.send_text("\r\n[NexusOps] Host or approved fingerprint not found.\r\n")
             await websocket.close(code=1008)
             return
 
-        priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-        auth_kwargs = build_ssh_auth_kwargs(db, sess.profile_id, priv_key)
+        auth_kwargs = build_ssh_auth_kwargs(db, sess.profile_id, _DEFAULT_KEY_PATH)
 
         conn = await asyncssh.connect(
             host.ip_address,
@@ -251,18 +417,24 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
         db.commit()
 
         process = await conn.create_process(term_type="xterm-256color", term_size=(120, 32))
+        await websocket.send_text(
+            f"\r\n[NexusOps] Connected to {host.hostname} ({host.ip_address}:{sess.ssh_port}) as {sess.ssh_username}.\r\n"
+        )
 
         async def read_ssh():
+            nonlocal close_reason
             try:
                 while True:
                     data = await process.stdout.read(4096)
                     if not data:
+                        close_reason = "Remote host closed session"
                         break
                     await websocket.send_text(data)
             except Exception:
-                pass
+                close_reason = "SSH stream closed"
 
         async def read_ws():
+            nonlocal close_reason, final_status
             try:
                 while True:
                     msg = await asyncio.wait_for(websocket.receive_text(), timeout=IDLE_TIMEOUT_SECONDS)
@@ -270,25 +442,59 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
                         try:
                             parsed = json.loads(msg)
                             if "resize" in parsed:
-                                cols = int(parsed["resize"].get("cols", 120))
-                                rows = int(parsed["resize"].get("rows", 32))
+                                cols = max(20, min(400, int(parsed["resize"].get("cols", 120))))
+                                rows = max(5, min(200, int(parsed["resize"].get("rows", 32))))
                                 process.change_terminal_size(cols, rows)
                                 continue
                         except Exception:
                             pass
                     process.stdin.write(msg)
             except asyncio.TimeoutError:
-                await websocket.send_text("\r\n[NexusOps] Session idle timeout reached.\r\n")
+                final_status = "timeout"
+                close_reason = "Idle timeout"
+                try:
+                    await websocket.send_text("\r\n[NexusOps] Session idle timeout reached.\r\n")
+                except Exception:
+                    pass
             except WebSocketDisconnect:
-                pass
+                close_reason = "Client disconnected"
 
-        tasks = [asyncio.create_task(read_ssh()), asyncio.create_task(read_ws())]
+        async def watch_db_termination():
+            """Detect cross-worker administrator termination requests via database status."""
+            nonlocal close_reason
+            while True:
+                await asyncio.sleep(2.0)
+                watch_db = SessionLocal()
+                try:
+                    row = (
+                        watch_db.query(RemoteTerminalSession.status)
+                        .filter(RemoteTerminalSession.session_uuid == session_uuid)
+                        .first()
+                    )
+                    if not row or row[0] == "closed":
+                        close_reason = "Terminated by administrator"
+                        break
+                finally:
+                    watch_db.close()
+
+        tasks = [
+            asyncio.create_task(read_ssh()),
+            asyncio.create_task(read_ws()),
+            asyncio.create_task(watch_db_termination()),
+        ]
         try:
-            done, pending = await asyncio.wait(
+            _done, pending = await asyncio.wait(
                 tasks,
                 timeout=MAX_SESSION_DURATION_SECONDS,
                 return_when=asyncio.FIRST_COMPLETED,
             )
+            if not _done:
+                final_status = "timeout"
+                close_reason = "Maximum session duration reached"
+                try:
+                    await websocket.send_text("\r\n[NexusOps] Maximum session duration reached.\r\n")
+                except Exception:
+                    pass
             for t in pending:
                 t.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
@@ -297,20 +503,32 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
                 process.close()
             except Exception:
                 pass
-    except HTTPException:
-        await websocket.send_text("\r\n[NexusOps Security] Connection rejected.\r\n")
+    except HTTPException as exc:
+        final_status = "failed"
+        close_reason = "Authentication or configuration rejected"
+        try:
+            await websocket.send_text(f"\r\n[NexusOps Security] {exc.detail}\r\n")
+        except Exception:
+            pass
     except Exception:
-        await websocket.send_text("\r\n[NexusOps] SSH authentication or connection failed.\r\n")
+        final_status = "failed"
+        close_reason = "SSH authentication or connection failed"
+        try:
+            await websocket.send_text("\r\n[NexusOps] SSH authentication or connection failed.\r\n")
+        except Exception:
+            pass
     finally:
         unregister_active_connection(session_uuid)
-        sess = db.query(RemoteTerminalSession).filter(RemoteTerminalSession.session_uuid == session_uuid).first()
-        if sess and sess.status in {"pending", "active"}:
-            sess.status = "closed"
-            sess.ended_at = datetime.now(timezone.utc)
-            sess.close_reason = "Disconnected"
-            _audit(db, user_id, "TERMINAL_DISCONNECTED", session_uuid, "Session ended")
-            db.commit()
-        db.close()
+        try:
+            sess = db.query(RemoteTerminalSession).filter(RemoteTerminalSession.session_uuid == session_uuid).first()
+            if sess and sess.status in {"pending", "active"}:
+                sess.status = final_status
+                sess.ended_at = datetime.now(timezone.utc)
+                sess.close_reason = close_reason
+                _audit(db, user_id, "TERMINAL_DISCONNECTED", session_uuid, f"status={final_status}, reason={close_reason}")
+                db.commit()
+        finally:
+            db.close()
         try:
             await websocket.close()
         except Exception:
@@ -318,7 +536,7 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
 
 
 # ---------------------------------------------------------------------------
-# Bitvise-Style Connection Profiles & SFTP File Manager
+# SSH Client Manager: Connection Profiles CRUD, Credentials, Test, Connect
 # ---------------------------------------------------------------------------
 
 class ConnectionProfileIn(BaseModel):
@@ -328,25 +546,69 @@ class ConnectionProfileIn(BaseModel):
     ssh_port: int = Field(default=22, ge=1, le=65535)
     auth_method: str = Field(default="ssh_key", pattern="^(ssh_key|password)$")
     font_size: int = Field(default=13, ge=10, le=24)
+    is_favorite: bool = False
+    description: Optional[str] = Field(default=None, max_length=1000)
+    tags: Optional[str] = Field(default=None, max_length=255)
+    # Optional credentials supplied on create/update; always encrypted at rest, never returned
+    password: Optional[str] = None
+    private_key: Optional[str] = None
+    passphrase: Optional[str] = None
+
+
+class ProfileSecretUpdateIn(BaseModel):
+    password: Optional[str] = None
+    private_key: Optional[str] = None
+    passphrase: Optional[str] = None
 
 
 @router.get("/api/terminal/profiles")
-def list_connection_profiles(db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    from app.models.models import ConnectionProfile
+def list_connection_profiles(
+    search: Optional[str] = Query(default=None),
+    favorites_only: bool = Query(default=False),
+    recent_only: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    q = db.query(ConnectionProfile).filter(
+        (ConnectionProfile.created_by == admin.id) | (ConnectionProfile.created_by.is_(None))
+    )
+    if favorites_only:
+        q = q.filter(ConnectionProfile.is_favorite.is_(True))
+    if recent_only:
+        q = q.filter(ConnectionProfile.last_connected_at.isnot(None)).order_by(
+            ConnectionProfile.last_connected_at.desc()
+        )
+    else:
+        q = q.order_by(ConnectionProfile.is_favorite.desc(), ConnectionProfile.id.desc())
 
-    rows = db.query(ConnectionProfile).order_by(ConnectionProfile.id.desc()).all()
-    return [
-        {
-            "id": p.id,
-            "name": p.name,
-            "host_id": p.host_id,
-            "ssh_username": p.ssh_username,
-            "ssh_port": p.ssh_port,
-            "auth_method": p.auth_method,
-            "font_size": p.font_size,
-        }
-        for p in rows
-    ]
+    rows = q.all()
+    host_map = {h.id: h for h in db.query(InventoryHost).all()}
+    fp_ids = {f.host_id for f in db.query(SshHostFingerprint).all()}
+    items = [_serialize_profile(p, host_map, fp_ids) for p in rows]
+    if search:
+        needle = search.lower()
+        items = [
+            it
+            for it in items
+            if needle in (it["name"] or "").lower()
+            or needle in (it["hostname"] or "").lower()
+            or needle in (it["ip_address"] or "").lower()
+            or needle in (it["ssh_username"] or "").lower()
+            or needle in (it["tags"] or "").lower()
+        ]
+    return items
+
+
+@router.get("/api/terminal/profiles/{profile_id}")
+def get_connection_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    prof = _get_owned_profile(db, profile_id, admin)
+    host_map = {h.id: h for h in db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).all()}
+    fp_ids = {f.host_id for f in db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == prof.host_id).all()}
+    return _serialize_profile(prof, host_map, fp_ids)
 
 
 @router.post("/api/terminal/profiles", status_code=status.HTTP_201_CREATED)
@@ -355,73 +617,269 @@ def create_connection_profile(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    from app.models.models import ConnectionProfile
-
+    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
+    if not host or host.connection_type != "ssh":
+        raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
     if db.query(ConnectionProfile).filter(ConnectionProfile.name == payload.name).first():
         raise HTTPException(status_code=409, detail="Profile name already exists")
-    prof = ConnectionProfile(**payload.model_dump(), created_by=admin.id)
+
+    try:
+        enc_pw = encrypt_secret(payload.password) if payload.password else None
+        enc_key = encrypt_secret(payload.private_key) if payload.private_key else None
+        enc_pass = encrypt_secret(payload.passphrase) if payload.passphrase else None
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    prof = ConnectionProfile(
+        name=payload.name,
+        host_id=payload.host_id,
+        ssh_username=payload.ssh_username,
+        ssh_port=payload.ssh_port,
+        auth_method=payload.auth_method,
+        font_size=payload.font_size,
+        is_favorite=payload.is_favorite,
+        description=payload.description,
+        tags=payload.tags,
+        encrypted_password=enc_pw,
+        encrypted_private_key=enc_key,
+        encrypted_passphrase=enc_pass,
+        created_by=admin.id,
+    )
     db.add(prof)
-    _audit(db, admin.id, "SSH_PROFILE_CREATED", prof.name, f"host_id={prof.host_id}")
+    _audit(db, admin.id, "SSH_PROFILE_CREATED", prof.name, f"host={host.hostname}, auth={prof.auth_method}")
     db.commit()
     db.refresh(prof)
-    return {"id": prof.id, "name": prof.name}
+    return _serialize_profile(
+        prof,
+        {host.id: host},
+        {f.host_id for f in db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).all()},
+    )
 
 
-def _validate_remote_path(path: str) -> str:
-    cleaned = (path or "/").strip()
-    if ".." in cleaned.split("/"):
-        raise HTTPException(status_code=400, detail="Path traversal ('..') is not permitted")
-    return cleaned
-
-
-@router.get("/api/terminal/sftp/{host_id}/list")
-async def sftp_list_directory(
-    host_id: int,
-    path: str = "/",
-    ssh_username: str = "ansible",
-    ssh_port: int = 22,
+@router.put("/api/terminal/profiles/{profile_id}")
+def update_connection_profile(
+    profile_id: int,
+    payload: ConnectionProfileIn,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    safe_path = _validate_remote_path(path)
-    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+    prof = _get_owned_profile(db, profile_id, admin)
+    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
+    if not host or host.connection_type != "ssh":
+        raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
 
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
+    dup = (
+        db.query(ConnectionProfile)
+        .filter(ConnectionProfile.name == payload.name, ConnectionProfile.id != profile_id)
+        .first()
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail="Another profile with this name already exists")
+
+    prof.name = payload.name
+    prof.host_id = payload.host_id
+    prof.ssh_username = payload.ssh_username
+    prof.ssh_port = payload.ssh_port
+    prof.auth_method = payload.auth_method
+    prof.font_size = payload.font_size
+    prof.is_favorite = payload.is_favorite
+    prof.description = payload.description
+    prof.tags = payload.tags
+
+    try:
+        if payload.password:
+            prof.encrypted_password = encrypt_secret(payload.password)
+        if payload.private_key:
+            prof.encrypted_private_key = encrypt_secret(payload.private_key)
+        if payload.passphrase is not None and payload.passphrase != "":
+            prof.encrypted_passphrase = encrypt_secret(payload.passphrase)
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    _audit(db, admin.id, "SSH_PROFILE_UPDATED", prof.name, f"host={host.hostname}")
+    db.commit()
+    db.refresh(prof)
+    return _serialize_profile(
+        prof,
+        {host.id: host},
+        {f.host_id for f in db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).all()},
+    )
+
+
+@router.delete("/api/terminal/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_connection_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    prof = _get_owned_profile(db, profile_id, admin)
+    _audit(db, admin.id, "SSH_PROFILE_DELETED", prof.name, f"id={prof.id}")
+    db.delete(prof)
+    db.commit()
+
+
+@router.post("/api/terminal/profiles/{profile_id}/favorite")
+def toggle_profile_favorite(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    prof = _get_owned_profile(db, profile_id, admin)
+    prof.is_favorite = not prof.is_favorite
+    _audit(db, admin.id, "SSH_PROFILE_FAVORITE", prof.name, f"is_favorite={prof.is_favorite}")
+    db.commit()
+    return {"id": prof.id, "is_favorite": prof.is_favorite}
+
+
+@router.post("/api/terminal/profiles/{profile_id}/duplicate", status_code=status.HTTP_201_CREATED)
+def duplicate_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    orig = _get_owned_profile(db, profile_id, admin)
+    copy_name = f"{orig.name} (Copy {str(uuid.uuid4())[:4]})"
+    dup = ConnectionProfile(
+        name=copy_name,
+        host_id=orig.host_id,
+        ssh_username=orig.ssh_username,
+        ssh_port=orig.ssh_port,
+        auth_method=orig.auth_method,
+        font_size=orig.font_size,
+        is_favorite=False,
+        description=orig.description,
+        tags=orig.tags,
+        encrypted_password=orig.encrypted_password,
+        encrypted_private_key=orig.encrypted_private_key,
+        encrypted_passphrase=orig.encrypted_passphrase,
+        created_by=admin.id,
+    )
+    db.add(dup)
+    _audit(db, admin.id, "SSH_PROFILE_DUPLICATED", dup.name, f"from={orig.id}")
+    db.commit()
+    db.refresh(dup)
+    return {"id": dup.id, "name": dup.name}
+
+
+@router.put("/api/terminal/profiles/{profile_id}/credentials")
+def update_profile_credentials(
+    profile_id: int,
+    payload: ProfileSecretUpdateIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    prof = _get_owned_profile(db, profile_id, admin)
+    try:
+        if payload.password is not None:
+            prof.encrypted_password = encrypt_secret(payload.password) if payload.password else None
+        if payload.private_key is not None:
+            prof.encrypted_private_key = encrypt_secret(payload.private_key) if payload.private_key else None
+        if payload.passphrase is not None:
+            prof.encrypted_passphrase = encrypt_secret(payload.passphrase) if payload.passphrase else None
+    except CredentialEncryptionError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    _audit(db, admin.id, "SSH_PROFILE_CREDENTIALS_UPDATED", prof.name, "Encrypted credentials updated")
+    db.commit()
+    return {"id": prof.id, "status": "credentials_updated"}
+
+
+@router.post("/api/terminal/profiles/{profile_id}/test")
+async def test_connection_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    prof = _get_owned_profile(db, profile_id, admin)
+    host, fp = _require_verified_linux_host(db, prof.host_id)
+    auth_kwargs = build_ssh_auth_kwargs(db, prof.id, _DEFAULT_KEY_PATH)
+
     try:
         async with asyncssh.connect(
             host.ip_address,
-            port=ssh_port,
-            username=ssh_username,
-            client_keys=client_keys,
+            port=prof.ssh_port,
+            username=prof.ssh_username,
             client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
-        ) as conn:
-            async with conn.start_sftp_client() as sftp:
-                entries = await sftp.readdir(safe_path)
-                items = [
-                    {
-                        "filename": e.filename,
-                        "is_dir": bool(e.attrs.type == asyncssh.FILEXFER_TYPE_DIRECTORY),
-                        "size": e.attrs.size or 0,
-                        "permissions": oct(e.attrs.permissions or 0)[-3:],
-                    }
-                    for e in entries
-                    if e.filename not in {".", ".."}
-                ]
-                _audit(db, admin.id, "SFTP_LIST", host.hostname, f"path={safe_path}")
-                db.commit()
-                return {"path": safe_path, "items": items}
+            login_timeout=10,
+            **auth_kwargs,
+        ):
+            pass
+        _audit(db, admin.id, "SSH_PROFILE_TEST_SUCCESS", prof.name, f"host={host.hostname}")
+        db.commit()
+        return {"connected": True, "profile_id": prof.id, "hostname": host.hostname}
     except Exception:
-        raise HTTPException(status_code=502, detail="SFTP connection or directory listing failed")
+        _audit(db, admin.id, "SSH_PROFILE_TEST_FAILED", prof.name, f"host={host.hostname}")
+        db.commit()
+        raise HTTPException(status_code=502, detail="SSH authentication or host-key verification failed")
 
+
+@router.post("/api/terminal/profiles/{profile_id}/connect", status_code=status.HTTP_201_CREATED)
+def connect_using_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    prof = _get_owned_profile(db, profile_id, admin)
+    host, _fp = _require_verified_linux_host(db, prof.host_id)
+    # Fail closed before creating session/ticket if saved credentials are missing or unreadable
+    build_ssh_auth_kwargs(db, prof.id, _DEFAULT_KEY_PATH)
+    enforce_session_limit(db, admin.id)
+
+    session_uuid = str(uuid.uuid4())
+    sess = RemoteTerminalSession(
+        session_uuid=session_uuid,
+        host_id=host.id,
+        user_id=admin.id,
+        profile_id=prof.id,
+        ssh_username=prof.ssh_username,
+        ssh_port=prof.ssh_port,
+        status="pending",
+    )
+    db.add(sess)
+    prof.last_connected_at = datetime.now(timezone.utc)
+    _audit(db, admin.id, "TERMINAL_PROFILE_CONNECT", prof.name, f"session={session_uuid}")
+    db.commit()
+    db.refresh(sess)
+
+    ticket = issue_ws_ticket_db(db, sess)
+    return {
+        "session_uuid": session_uuid,
+        "ws_ticket": ticket,
+        "host_id": host.id,
+        "hostname": host.hostname,
+        "profile_id": prof.id,
+        "profile_name": prof.name,
+        "ssh_username": prof.ssh_username,
+        "ssh_port": prof.ssh_port,
+        "font_size": prof.font_size,
+    }
+
+
+# ---------------------------------------------------------------------------
+# SFTP File Manager (uses saved profile creds or verified control-node key)
+# ---------------------------------------------------------------------------
 
 class SftpMkdirIn(BaseModel):
     path: str = Field(..., min_length=1, max_length=512)
     ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
     ssh_port: int = Field(default=22, ge=1, le=65535)
+    profile_id: Optional[int] = None
+
+
+class SftpRenameIn(BaseModel):
+    old_path: str = Field(..., min_length=1, max_length=512)
+    new_path: str = Field(..., min_length=1, max_length=512)
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+    profile_id: Optional[int] = None
+
+
+class SftpChmodIn(BaseModel):
+    path: str = Field(..., min_length=1, max_length=512)
+    mode: int = Field(..., ge=0, le=0o777)
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+    profile_id: Optional[int] = None
 
 
 class SftpDeleteIn(BaseModel):
@@ -429,6 +887,89 @@ class SftpDeleteIn(BaseModel):
     confirmed: bool = False
     ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
     ssh_port: int = Field(default=22, ge=1, le=65535)
+    profile_id: Optional[int] = None
+
+
+@router.get("/api/terminal/sftp/transfers")
+def list_sftp_transfers(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    rows = (
+        db.query(SftpTransferLog)
+        .filter(SftpTransferLog.user_id == admin.id)
+        .order_by(SftpTransferLog.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    host_map = {h.id: h.hostname for h in db.query(InventoryHost).all()}
+    return [
+        {
+            "id": r.id,
+            "host_id": r.host_id,
+            "hostname": host_map.get(r.host_id),
+            "operation": r.operation,
+            "remote_path": r.remote_path,
+            "size_bytes": r.size_bytes,
+            "status": r.status,
+            "error_message": r.error_message,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/api/terminal/sftp/{host_id}/list")
+async def sftp_list_directory(
+    host_id: int,
+    path: str = "/",
+    ssh_username: str = "ansible",
+    ssh_port: int = Query(default=22, ge=1, le=65535),
+    profile_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_path = validate_remote_path(path)
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, host_id, profile_id, ssh_username, ssh_port, admin
+    )
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=port,
+            username=user,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                entries = await sftp.readdir(safe_path)
+                items = []
+                for e in entries:
+                    if e.filename in {".", ".."}:
+                        continue
+                    mtime = e.attrs.mtime
+                    items.append(
+                        {
+                            "filename": e.filename,
+                            "full_path": posixpath.join(safe_path, e.filename),
+                            "is_dir": bool(e.attrs.type == asyncssh.FILEXFER_TYPE_DIRECTORY),
+                            "size": e.attrs.size or 0,
+                            "permissions": oct(e.attrs.permissions or 0)[-3:],
+                            "mtime": datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat() if mtime else None,
+                            "uid": e.attrs.uid,
+                            "gid": e.attrs.gid,
+                        }
+                    )
+                items.sort(key=lambda x: (not x["is_dir"], x["filename"].lower()))
+                _audit(db, admin.id, "SFTP_LIST", host.hostname, f"path={safe_path}")
+                db.commit()
+                return {"path": safe_path, "items": items}
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP connection or directory listing failed")
 
 
 @router.post("/api/terminal/sftp/{host_id}/mkdir")
@@ -438,28 +979,94 @@ async def sftp_mkdir(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    safe_path = _validate_remote_path(payload.path)
-    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
+    safe_path = validate_remote_path(payload.path)
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, host_id, payload.profile_id, payload.ssh_username, payload.ssh_port, admin
+    )
     try:
         async with asyncssh.connect(
             host.ip_address,
-            port=payload.ssh_port,
-            username=payload.ssh_username,
-            client_keys=client_keys,
+            port=port,
+            username=user,
             client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
         ) as conn:
             async with conn.start_sftp_client() as sftp:
                 await sftp.mkdir(safe_path)
+                _log_sftp(db, host.id, admin.id, payload.profile_id, "mkdir", safe_path, 0, "success")
                 _audit(db, admin.id, "SFTP_MKDIR", host.hostname, f"path={safe_path}")
                 db.commit()
                 return {"status": "created", "path": safe_path}
-    except Exception:
+    except Exception as exc:
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "mkdir", safe_path, 0, "failed", str(exc))
+        db.commit()
         raise HTTPException(status_code=502, detail="SFTP mkdir failed")
+
+
+@router.post("/api/terminal/sftp/{host_id}/rename")
+async def sftp_rename(
+    host_id: int,
+    payload: SftpRenameIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    old_p = validate_remote_path(payload.old_path)
+    new_p = validate_remote_path(payload.new_path)
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, host_id, payload.profile_id, payload.ssh_username, payload.ssh_port, admin
+    )
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=port,
+            username=user,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.rename(old_p, new_p)
+                _log_sftp(db, host.id, admin.id, payload.profile_id, "rename", f"{old_p} -> {new_p}", 0, "success")
+                _audit(db, admin.id, "SFTP_RENAME", host.hostname, f"{old_p} -> {new_p}")
+                db.commit()
+                return {"status": "renamed", "old_path": old_p, "new_path": new_p}
+    except Exception as exc:
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "rename", old_p, 0, "failed", str(exc))
+        db.commit()
+        raise HTTPException(status_code=502, detail="SFTP rename failed")
+
+
+@router.post("/api/terminal/sftp/{host_id}/chmod")
+async def sftp_chmod(
+    host_id: int,
+    payload: SftpChmodIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_p = validate_remote_path(payload.path)
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, host_id, payload.profile_id, payload.ssh_username, payload.ssh_port, admin
+    )
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=port,
+            username=user,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.chmod(safe_p, payload.mode)
+                _log_sftp(db, host.id, admin.id, payload.profile_id, "chmod", safe_p, 0, "success")
+                _audit(db, admin.id, "SFTP_CHMOD", host.hostname, f"{safe_p} mode={oct(payload.mode)}")
+                db.commit()
+                return {"status": "updated", "path": safe_p, "mode": oct(payload.mode)}
+    except Exception as exc:
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "chmod", safe_p, 0, "failed", str(exc))
+        db.commit()
+        raise HTTPException(status_code=502, detail="SFTP chmod failed")
 
 
 @router.post("/api/terminal/sftp/{host_id}/delete")
@@ -470,32 +1077,142 @@ async def sftp_delete(
     admin: User = Depends(require_admin),
 ):
     if not payload.confirmed:
-        raise HTTPException(status_code=400, detail="Explicit confirmation required to delete remote file")
-    safe_path = _validate_remote_path(payload.path)
-    if safe_path in {"/", "/etc", "/bin", "/usr", "/var", "/home"}:
+        raise HTTPException(status_code=400, detail="Explicit confirmation required to delete remote item")
+    safe_p = validate_remote_path(payload.path)
+    if safe_p in PROTECTED_DELETE_PATHS:
         raise HTTPException(status_code=403, detail="Cannot delete protected system directory")
-    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, host_id, payload.profile_id, payload.ssh_username, payload.ssh_port, admin
+    )
     try:
         async with asyncssh.connect(
             host.ip_address,
-            port=payload.ssh_port,
-            username=payload.ssh_username,
-            client_keys=client_keys,
+            port=port,
+            username=user,
             client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
         ) as conn:
             async with conn.start_sftp_client() as sftp:
-                await sftp.remove(safe_path)
-                _audit(db, admin.id, "SFTP_DELETE", host.hostname, f"path={safe_path}")
+                attrs = await sftp.stat(safe_p)
+                if attrs.type == asyncssh.FILEXFER_TYPE_DIRECTORY:
+                    await sftp.rmdir(safe_p)
+                else:
+                    await sftp.remove(safe_p)
+                _log_sftp(db, host.id, admin.id, payload.profile_id, "delete", safe_p, 0, "success")
+                _audit(db, admin.id, "SFTP_DELETE", host.hostname, f"path={safe_p}")
                 db.commit()
-                return {"status": "deleted", "path": safe_path}
-    except Exception:
+                return {"status": "deleted", "path": safe_p}
+    except Exception as exc:
+        _log_sftp(db, host.id, admin.id, payload.profile_id, "delete", safe_p, 0, "failed", str(exc))
+        db.commit()
         raise HTTPException(status_code=502, detail="SFTP delete failed")
 
+
+@router.post("/api/terminal/sftp/{host_id}/upload")
+async def sftp_upload(
+    host_id: int,
+    remote_path: str,
+    ssh_username: str = "ansible",
+    ssh_port: int = Query(default=22, ge=1, le=65535),
+    profile_id: Optional[int] = None,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_p = validate_remote_path(remote_path)
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, host_id, profile_id, ssh_username, ssh_port, admin
+    )
+    total_bytes = 0
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=port,
+            username=user,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                async with sftp.open(safe_p, "wb") as rf:
+                    while True:
+                        chunk = await file.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total_bytes += len(chunk)
+                        if total_bytes > settings.SFTP_MAX_UPLOAD_BYTES:
+                            raise HTTPException(
+                                status_code=413,
+                                detail=f"Upload exceeds limit ({settings.SFTP_MAX_UPLOAD_BYTES} bytes)",
+                            )
+                        await rf.write(chunk)
+                _log_sftp(db, host.id, admin.id, profile_id, "upload", safe_p, total_bytes, "success")
+                _audit(db, admin.id, "SFTP_UPLOAD", host.hostname, f"path={safe_p}, bytes={total_bytes}")
+                db.commit()
+                return {"status": "uploaded", "path": safe_p, "bytes": total_bytes}
+    except HTTPException as exc:
+        _log_sftp(db, host.id, admin.id, profile_id, "upload", safe_p, total_bytes, "failed", str(exc.detail))
+        db.commit()
+        raise
+    except Exception as exc:
+        _log_sftp(db, host.id, admin.id, profile_id, "upload", safe_p, total_bytes, "failed", str(exc))
+        db.commit()
+        raise HTTPException(status_code=502, detail="SFTP upload failed")
+
+
+@router.get("/api/terminal/sftp/{host_id}/download")
+async def sftp_download(
+    host_id: int,
+    path: str,
+    ssh_username: str = "ansible",
+    ssh_port: int = Query(default=22, ge=1, le=65535),
+    profile_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_p = validate_remote_path(path)
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, host_id, profile_id, ssh_username, ssh_port, admin
+    )
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=port,
+            username=user,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                attrs = await sftp.stat(safe_p)
+                if (attrs.size or 0) > settings.SFTP_MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Download exceeds limit ({settings.SFTP_MAX_UPLOAD_BYTES} bytes)",
+                    )
+                async with sftp.open(safe_p, "rb") as rf:
+                    content = await rf.read()
+                _log_sftp(db, host.id, admin.id, profile_id, "download", safe_p, len(content), "success")
+                _audit(db, admin.id, "SFTP_DOWNLOAD", host.hostname, f"path={safe_p}, bytes={len(content)}")
+                db.commit()
+                fname = Path(safe_p).name or "download.bin"
+                return Response(
+                    content=content,
+                    media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+                )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _log_sftp(db, host.id, admin.id, profile_id, "download", safe_p, 0, "failed", str(exc))
+        db.commit()
+        raise HTTPException(status_code=502, detail="SFTP download failed")
+
+
+# ---------------------------------------------------------------------------
+# SSH Port Forwarding (Saved Tunnel Profiles + Real AsyncSSH Listeners)
+# ---------------------------------------------------------------------------
 
 class TunnelValidateIn(BaseModel):
     host_id: int
@@ -506,17 +1223,124 @@ class TunnelValidateIn(BaseModel):
     target_port: Optional[int] = Field(default=None, ge=1, le=65535)
 
 
+class TunnelStartIn(TunnelValidateIn):
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+    profile_id: Optional[int] = None
+
+
+class TunnelProfileIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    host_id: int
+    profile_id: Optional[int] = None
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+    tunnel_type: str = Field(..., pattern="^(local|remote|dynamic)$")
+    bind_address: str = Field(default="127.0.0.1")
+    listen_port: int = Field(..., ge=1024, le=65535)
+    target_host: Optional[str] = "127.0.0.1"
+    target_port: Optional[int] = Field(default=None, ge=1, le=65535)
+
+
+def _serialize_tunnel_profile(t: SshTunnelProfile, host_map: dict[int, InventoryHost]) -> dict:
+    active = get_active_tunnels()
+    is_live = bool(t.active_tunnel_id and t.active_tunnel_id in active)
+    host = host_map.get(t.host_id)
+    return {
+        "id": t.id,
+        "name": t.name,
+        "host_id": t.host_id,
+        "hostname": host.hostname if host else None,
+        "profile_id": t.profile_id,
+        "ssh_username": t.ssh_username,
+        "ssh_port": t.ssh_port,
+        "tunnel_type": t.tunnel_type,
+        "bind_address": t.bind_address,
+        "listen_port": active[t.active_tunnel_id]["listen_port"] if is_live else t.listen_port,
+        "target_host": t.target_host,
+        "target_port": t.target_port,
+        "status": "active" if is_live else ("stopped" if t.status == "active" else t.status),
+        "active_tunnel_id": t.active_tunnel_id if is_live else None,
+        "last_started_at": t.last_started_at.isoformat() if t.last_started_at else None,
+        "last_error": t.last_error,
+    }
+
+
+async def _open_tunnel_listener(
+    host: InventoryHost,
+    fp: SshHostFingerprint,
+    ssh_user: str,
+    ssh_port: int,
+    auth_kwargs: dict,
+    tunnel_type: str,
+    bind_address: str,
+    listen_port: int,
+    target_host: Optional[str],
+    target_port: Optional[int],
+    owner_id: int,
+    tunnel_profile_id: Optional[int] = None,
+) -> tuple[str, int]:
+    conn: Optional[asyncssh.SSHClientConnection] = None
+    try:
+        conn = await asyncssh.connect(
+            host.ip_address,
+            port=ssh_port,
+            username=ssh_user,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+            login_timeout=10,
+            **auth_kwargs,
+        )
+        if tunnel_type == "local":
+            listener = await conn.forward_local_port(
+                bind_address, listen_port, target_host or "127.0.0.1", int(target_port or 80)
+            )
+        elif tunnel_type == "remote":
+            listener = await conn.forward_remote_port(
+                bind_address, listen_port, target_host or "127.0.0.1", int(target_port or 80)
+            )
+        else:
+            listener = await conn.forward_socks(bind_address, listen_port)
+
+        tid = str(uuid.uuid4())
+        actual_port = listener.get_port() if hasattr(listener, "get_port") else listen_port
+        register_active_tunnel(
+            tid,
+            {
+                "host_id": host.id,
+                "owner_id": owner_id,
+                "tunnel_profile_id": tunnel_profile_id,
+                "tunnel_type": tunnel_type,
+                "bind_address": bind_address,
+                "listen_port": actual_port,
+                "target_host": target_host,
+                "target_port": target_port,
+                "conn": conn,
+                "listener": listener,
+            },
+        )
+        return tid, actual_port
+    except Exception:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        raise
+
+
 @router.post("/api/terminal/tunnels/validate")
 def validate_ssh_tunnel(
     payload: TunnelValidateIn,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    if payload.bind_address not in {"127.0.0.1", "localhost"}:
-        raise HTTPException(
-            status_code=403,
-            detail="Unrestricted bind_address is forbidden; bind to 127.0.0.1 or localhost only",
-        )
+    validate_tunnel_config(
+        payload.tunnel_type,
+        payload.bind_address,
+        payload.listen_port,
+        payload.target_host,
+        payload.target_port,
+    )
     _audit(
         db,
         admin.id,
@@ -528,220 +1352,147 @@ def validate_ssh_tunnel(
     return {"valid": True, "tunnel_type": payload.tunnel_type, "listen_port": payload.listen_port}
 
 
-# ---------------------------------------------------------------------------
-# Phase 5.2: Profile Update/Delete, SFTP Rename/Chmod/Upload/Download,
-# Real SSH Port Forwarding, and Windows WinRM Execution
-# ---------------------------------------------------------------------------
+@router.get("/api/terminal/tunnels/profiles")
+def list_tunnel_profiles(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    rows = (
+        db.query(SshTunnelProfile)
+        .filter((SshTunnelProfile.created_by == admin.id) | (SshTunnelProfile.created_by.is_(None)))
+        .order_by(SshTunnelProfile.id.desc())
+        .all()
+    )
+    host_map = {h.id: h for h in db.query(InventoryHost).all()}
+    return [_serialize_tunnel_profile(t, host_map) for t in rows]
 
-from fastapi import File, UploadFile
-from fastapi.responses import Response
 
-
-@router.put("/api/terminal/profiles/{profile_id}")
-def update_connection_profile(
-    profile_id: int,
-    payload: ConnectionProfileIn,
+@router.post("/api/terminal/tunnels/profiles", status_code=status.HTTP_201_CREATED)
+def create_tunnel_profile(
+    payload: TunnelProfileIn,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    from app.models.models import ConnectionProfile
+    validate_tunnel_config(
+        payload.tunnel_type,
+        payload.bind_address,
+        payload.listen_port,
+        payload.target_host,
+        payload.target_port,
+    )
+    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
+    if not host or host.connection_type != "ssh":
+        raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
+    if payload.profile_id is not None:
+        prof = _get_owned_profile(db, payload.profile_id, admin)
+        if prof.host_id != payload.host_id:
+            raise HTTPException(status_code=400, detail="profile_id does not match host_id")
+    if db.query(SshTunnelProfile).filter(SshTunnelProfile.name == payload.name).first():
+        raise HTTPException(status_code=409, detail="Tunnel profile name already exists")
 
-    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not prof:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    for k, v in payload.model_dump().items():
-        setattr(prof, k, v)
-    _audit(db, admin.id, "SSH_PROFILE_UPDATED", prof.name, f"host_id={prof.host_id}")
+    tp = SshTunnelProfile(
+        **payload.model_dump(),
+        status="stopped",
+        created_by=admin.id,
+    )
+    db.add(tp)
+    _audit(db, admin.id, "SSH_TUNNEL_PROFILE_CREATED", tp.name, f"type={tp.tunnel_type}, listen={tp.listen_port}")
     db.commit()
-    return {"id": prof.id, "name": prof.name}
+    db.refresh(tp)
+    return _serialize_tunnel_profile(tp, {host.id: host})
 
 
-@router.delete("/api/terminal/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_connection_profile(
-    profile_id: int,
+@router.delete("/api/terminal/tunnels/profiles/{tunnel_profile_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_tunnel_profile(
+    tunnel_profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    from app.models.models import ConnectionProfile
-
-    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not prof:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    _audit(db, admin.id, "SSH_PROFILE_DELETED", prof.name, f"id={prof.id}")
-    db.delete(prof)
+    tp = db.query(SshTunnelProfile).filter(SshTunnelProfile.id == tunnel_profile_id).first()
+    if not tp:
+        raise HTTPException(status_code=404, detail="Tunnel profile not found")
+    if tp.created_by is not None and tp.created_by != admin.id:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this tunnel profile")
+    if tp.active_tunnel_id:
+        stop_active_tunnel(tp.active_tunnel_id)
+    _audit(db, admin.id, "SSH_TUNNEL_PROFILE_DELETED", tp.name, f"id={tp.id}")
+    db.delete(tp)
     db.commit()
 
 
-class SftpRenameIn(BaseModel):
-    old_path: str = Field(..., min_length=1, max_length=512)
-    new_path: str = Field(..., min_length=1, max_length=512)
-    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
-    ssh_port: int = Field(default=22, ge=1, le=65535)
-
-
-class SftpChmodIn(BaseModel):
-    path: str = Field(..., min_length=1, max_length=512)
-    mode: int = Field(..., ge=0, le=0o777)
-    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
-    ssh_port: int = Field(default=22, ge=1, le=65535)
-
-
-@router.post("/api/terminal/sftp/{host_id}/rename")
-async def sftp_rename(
-    host_id: int,
-    payload: SftpRenameIn,
+@router.post("/api/terminal/tunnels/profiles/{tunnel_profile_id}/start")
+async def start_tunnel_profile(
+    tunnel_profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    old_p = _validate_remote_path(payload.old_path)
-    new_p = _validate_remote_path(payload.new_path)
-    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
+    tp = db.query(SshTunnelProfile).filter(SshTunnelProfile.id == tunnel_profile_id).first()
+    if not tp:
+        raise HTTPException(status_code=404, detail="Tunnel profile not found")
+    if tp.created_by is not None and tp.created_by != admin.id:
+        raise HTTPException(status_code=403, detail="Not authorized to start this tunnel profile")
+    if tp.active_tunnel_id and tp.active_tunnel_id in get_active_tunnels():
+        raise HTTPException(status_code=409, detail="Tunnel profile is already running")
+
+    validate_tunnel_config(tp.tunnel_type, tp.bind_address, tp.listen_port, tp.target_host, tp.target_port)
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, tp.host_id, tp.profile_id, tp.ssh_username, tp.ssh_port, admin
+    )
     try:
-        async with asyncssh.connect(
-            host.ip_address,
-            port=payload.ssh_port,
-            username=payload.ssh_username,
-            client_keys=client_keys,
-            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
-        ) as conn:
-            async with conn.start_sftp_client() as sftp:
-                await sftp.rename(old_p, new_p)
-                _audit(db, admin.id, "SFTP_RENAME", host.hostname, f"{old_p} -> {new_p}")
-                db.commit()
-                return {"status": "renamed", "old_path": old_p, "new_path": new_p}
+        tid, actual_port = await _open_tunnel_listener(
+            host,
+            fp,
+            user,
+            port,
+            auth_kwargs,
+            tp.tunnel_type,
+            tp.bind_address,
+            tp.listen_port,
+            tp.target_host,
+            tp.target_port,
+            owner_id=admin.id,
+            tunnel_profile_id=tp.id,
+        )
+        tp.status = "active"
+        tp.active_tunnel_id = tid
+        tp.last_started_at = datetime.now(timezone.utc)
+        tp.last_error = None
+        _audit(db, admin.id, "SSH_TUNNEL_STARTED", host.hostname, f"profile={tp.name}, id={tid}, type={tp.tunnel_type}")
+        db.commit()
+        return {"tunnel_id": tid, "profile_id": tp.id, "status": "active", "listen_port": actual_port}
     except Exception:
-        raise HTTPException(status_code=502, detail="SFTP rename failed")
+        tp.status = "failed"
+        tp.active_tunnel_id = None
+        tp.last_error = "Failed to start SSH tunnel"
+        _audit(db, admin.id, "SSH_TUNNEL_FAILED", host.hostname, f"profile={tp.name}")
+        db.commit()
+        raise HTTPException(status_code=502, detail="Failed to start SSH tunnel")
 
 
-@router.post("/api/terminal/sftp/{host_id}/chmod")
-async def sftp_chmod(
-    host_id: int,
-    payload: SftpChmodIn,
+@router.post("/api/terminal/tunnels/profiles/{tunnel_profile_id}/stop")
+def stop_tunnel_profile(
+    tunnel_profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    safe_p = _validate_remote_path(payload.path)
-    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
-    try:
-        async with asyncssh.connect(
-            host.ip_address,
-            port=payload.ssh_port,
-            username=payload.ssh_username,
-            client_keys=client_keys,
-            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
-        ) as conn:
-            async with conn.start_sftp_client() as sftp:
-                await sftp.chmod(safe_p, payload.mode)
-                _audit(db, admin.id, "SFTP_CHMOD", host.hostname, f"{safe_p} mode={oct(payload.mode)}")
-                db.commit()
-                return {"status": "updated", "path": safe_p, "mode": oct(payload.mode)}
-    except Exception:
-        raise HTTPException(status_code=502, detail="SFTP chmod failed")
-
-
-@router.post("/api/terminal/sftp/{host_id}/upload")
-async def sftp_upload(
-    host_id: int,
-    remote_path: str,
-    ssh_username: str = "ansible",
-    ssh_port: int = 22,
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    safe_p = _validate_remote_path(remote_path)
-    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
-    data = await file.read()
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
-    try:
-        async with asyncssh.connect(
-            host.ip_address,
-            port=ssh_port,
-            username=ssh_username,
-            client_keys=client_keys,
-            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
-        ) as conn:
-            async with conn.start_sftp_client() as sftp:
-                async with sftp.open(safe_p, "wb") as rf:
-                    await rf.write(data)
-                _audit(db, admin.id, "SFTP_UPLOAD", host.hostname, f"path={safe_p}, bytes={len(data)}")
-                db.commit()
-                return {"status": "uploaded", "path": safe_p, "bytes": len(data)}
-    except Exception:
-        raise HTTPException(status_code=502, detail="SFTP upload failed")
-
-
-@router.get("/api/terminal/sftp/{host_id}/download")
-async def sftp_download(
-    host_id: int,
-    path: str,
-    ssh_username: str = "ansible",
-    ssh_port: int = 22,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    safe_p = _validate_remote_path(path)
-    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
-    try:
-        async with asyncssh.connect(
-            host.ip_address,
-            port=ssh_port,
-            username=ssh_username,
-            client_keys=client_keys,
-            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
-        ) as conn:
-            async with conn.start_sftp_client() as sftp:
-                async with sftp.open(safe_p, "rb") as rf:
-                    content = await rf.read()
-                _audit(db, admin.id, "SFTP_DOWNLOAD", host.hostname, f"path={safe_p}, bytes={len(content)}")
-                db.commit()
-                fname = Path(safe_p).name or "download.bin"
-                return Response(
-                    content=content,
-                    media_type="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{fname}"'},
-                )
-    except Exception:
-        raise HTTPException(status_code=502, detail="SFTP download failed")
-
-
-# ---------------------------------------------------------------------------
-# Real AsyncSSH Port Forwarding & Windows WinRM PowerShell Execution
-# ---------------------------------------------------------------------------
-
-_ACTIVE_TUNNELS: dict[str, dict] = {}
-
-
-class TunnelStartIn(TunnelValidateIn):
-    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
-    ssh_port: int = Field(default=22, ge=1, le=65535)
+    tp = db.query(SshTunnelProfile).filter(SshTunnelProfile.id == tunnel_profile_id).first()
+    if not tp:
+        raise HTTPException(status_code=404, detail="Tunnel profile not found")
+    if tp.created_by is not None and tp.created_by != admin.id:
+        raise HTTPException(status_code=403, detail="Not authorized to stop this tunnel profile")
+    if tp.active_tunnel_id:
+        stop_active_tunnel(tp.active_tunnel_id)
+    tp.status = "stopped"
+    tp.active_tunnel_id = None
+    _audit(db, admin.id, "SSH_TUNNEL_STOPPED", tp.name, "Stopped by administrator")
+    db.commit()
+    return {"profile_id": tp.id, "status": "stopped"}
 
 
 @router.get("/api/terminal/tunnels")
-def list_active_tunnels(_: User = Depends(require_admin)):
+def list_active_tunnels(admin: User = Depends(require_admin)):
     return [
         {
             "tunnel_id": tid,
             "host_id": t["host_id"],
+            "tunnel_profile_id": t.get("tunnel_profile_id"),
             "tunnel_type": t["tunnel_type"],
             "bind_address": t["bind_address"],
             "listen_port": t["listen_port"],
@@ -749,7 +1500,8 @@ def list_active_tunnels(_: User = Depends(require_admin)):
             "target_port": t["target_port"],
             "status": "active",
         }
-        for tid, t in _ACTIVE_TUNNELS.items()
+        for tid, t in get_active_tunnels().items()
+        if t.get("owner_id") == admin.id
     ]
 
 
@@ -759,57 +1511,33 @@ async def start_ssh_tunnel(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    if payload.bind_address not in {"127.0.0.1", "localhost"}:
-        raise HTTPException(
-            status_code=403,
-            detail="Unrestricted bind_address is forbidden; bind to 127.0.0.1 or localhost only",
-        )
-    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == payload.host_id).first()
-    if not host or not fp:
-        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
-
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    client_keys = [str(priv_key)] if priv_key.exists() else []
+    validate_tunnel_config(
+        payload.tunnel_type,
+        payload.bind_address,
+        payload.listen_port,
+        payload.target_host,
+        payload.target_port,
+    )
+    host, fp, user, port, auth_kwargs = _resolve_connect_target(
+        db, payload.host_id, payload.profile_id, payload.ssh_username, payload.ssh_port, admin
+    )
     try:
-        conn = await asyncssh.connect(
-            host.ip_address,
-            port=payload.ssh_port,
-            username=payload.ssh_username,
-            client_keys=client_keys,
-            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        tid, actual_port = await _open_tunnel_listener(
+            host,
+            fp,
+            user,
+            port,
+            auth_kwargs,
+            payload.tunnel_type,
+            payload.bind_address,
+            payload.listen_port,
+            payload.target_host,
+            payload.target_port,
+            owner_id=admin.id,
         )
-        if payload.tunnel_type == "local":
-            listener = await conn.forward_local_port(
-                payload.bind_address,
-                payload.listen_port,
-                payload.target_host or "127.0.0.1",
-                payload.target_port or 80,
-            )
-        elif payload.tunnel_type == "remote":
-            listener = await conn.forward_remote_port(
-                payload.bind_address,
-                payload.listen_port,
-                payload.target_host or "127.0.0.1",
-                payload.target_port or 80,
-            )
-        else:
-            listener = await conn.forward_socks(payload.bind_address, payload.listen_port)
-
-        tid = str(uuid.uuid4())
-        _ACTIVE_TUNNELS[tid] = {
-            "host_id": payload.host_id,
-            "tunnel_type": payload.tunnel_type,
-            "bind_address": payload.bind_address,
-            "listen_port": listener.get_port() if hasattr(listener, "get_port") else payload.listen_port,
-            "target_host": payload.target_host,
-            "target_port": payload.target_port,
-            "conn": conn,
-            "listener": listener,
-        }
         _audit(db, admin.id, "SSH_TUNNEL_STARTED", host.hostname, f"id={tid}, type={payload.tunnel_type}")
         db.commit()
-        return {"tunnel_id": tid, "status": "active", "listen_port": _ACTIVE_TUNNELS[tid]["listen_port"]}
+        return {"tunnel_id": tid, "status": "active", "listen_port": actual_port}
     except Exception:
         raise HTTPException(status_code=502, detail="Failed to start SSH tunnel")
 
@@ -820,18 +1548,24 @@ def stop_ssh_tunnel(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    t = _ACTIVE_TUNNELS.pop(tunnel_id, None)
-    if not t:
+    existing = get_active_tunnels().get(tunnel_id)
+    if not existing:
         raise HTTPException(status_code=404, detail="Active tunnel not found")
-    try:
-        t["listener"].close()
-        t["conn"].close()
-    except Exception:
-        pass
+    if existing.get("owner_id") != admin.id:
+        raise HTTPException(status_code=403, detail="Not authorized to stop this tunnel")
+    stop_active_tunnel(tunnel_id)
+    tp = db.query(SshTunnelProfile).filter(SshTunnelProfile.active_tunnel_id == tunnel_id).first()
+    if tp:
+        tp.status = "stopped"
+        tp.active_tunnel_id = None
     _audit(db, admin.id, "SSH_TUNNEL_STOPPED", f"tunnel:{tunnel_id}", "Stopped by administrator")
     db.commit()
     return {"tunnel_id": tunnel_id, "status": "stopped"}
 
+
+# ---------------------------------------------------------------------------
+# Windows WinRM PowerShell Execution (preserved from Phase 5.2)
+# ---------------------------------------------------------------------------
 
 class WinrmExecIn(BaseModel):
     host_id: int
@@ -849,10 +1583,6 @@ def execute_winrm_powershell(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    import os
-    import subprocess
-    import tempfile
-
     host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
     if not host or host.connection_type != "winrm":
         raise HTTPException(status_code=404, detail="Windows WinRM inventory host not found")
@@ -898,204 +1628,9 @@ def execute_winrm_powershell(
             "host_id": host.id,
             "hostname": host.hostname,
             "returncode": res.returncode,
-            "stdout": res.stdout,
-            "stderr": res.stderr,
+            "stdout": redact_secrets(res.stdout),
+            "stderr": redact_secrets(res.stderr),
         }
     finally:
         if tmp_path and tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
-
-
-# ---------------------------------------------------------------------------
-# Phase 1: SSH Client Manager (Favourite, Duplicate, Test, Connect)
-# ---------------------------------------------------------------------------
-
-class ProfileSecretUpdateIn(BaseModel):
-    password: Optional[str] = None
-    private_key: Optional[str] = None
-    passphrase: Optional[str] = None
-
-
-@router.post("/api/terminal/profiles/{profile_id}/favorite")
-def toggle_profile_favorite(
-    profile_id: int,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    from app.models.models import ConnectionProfile
-
-    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not prof:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    prof.is_favorite = not prof.is_favorite
-    _audit(db, admin.id, "SSH_PROFILE_FAVORITE", prof.name, f"is_favorite={prof.is_favorite}")
-    db.commit()
-    return {"id": prof.id, "is_favorite": prof.is_favorite}
-
-
-@router.post("/api/terminal/profiles/{profile_id}/duplicate", status_code=status.HTTP_201_CREATED)
-def duplicate_profile(
-    profile_id: int,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    from app.models.models import ConnectionProfile
-
-    orig = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not orig:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    copy_name = f"{orig.name} (Copy {str(uuid.uuid4())[:4]})"
-    dup = ConnectionProfile(
-        name=copy_name,
-        host_id=orig.host_id,
-        ssh_username=orig.ssh_username,
-        ssh_port=orig.ssh_port,
-        auth_method=orig.auth_method,
-        font_size=orig.font_size,
-        is_favorite=False,
-        description=orig.description,
-        tags=orig.tags,
-        encrypted_password=orig.encrypted_password,
-        encrypted_private_key=orig.encrypted_private_key,
-        encrypted_passphrase=orig.encrypted_passphrase,
-        created_by=admin.id,
-    )
-    db.add(dup)
-    _audit(db, admin.id, "SSH_PROFILE_DUPLICATED", dup.name, f"from={orig.id}")
-    db.commit()
-    db.refresh(dup)
-    return {"id": dup.id, "name": dup.name}
-
-
-@router.put("/api/terminal/profiles/{profile_id}/credentials")
-def update_profile_credentials(
-    profile_id: int,
-    payload: ProfileSecretUpdateIn,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    from app.models.models import ConnectionProfile
-    from app.services.enterprise_service import encrypt_secret
-
-    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not prof:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    if payload.password is not None:
-        prof.encrypted_password = encrypt_secret(payload.password)
-    if payload.private_key is not None:
-        prof.encrypted_private_key = encrypt_secret(payload.private_key)
-    if payload.passphrase is not None:
-        prof.encrypted_passphrase = encrypt_secret(payload.passphrase)
-    _audit(db, admin.id, "SSH_PROFILE_CREDENTIALS_UPDATED", prof.name, "Encrypted credentials updated")
-    db.commit()
-    return {"id": prof.id, "status": "credentials_updated"}
-
-
-@router.post("/api/terminal/profiles/{profile_id}/connect", status_code=status.HTTP_201_CREATED)
-def connect_using_profile(
-    profile_id: int,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    from app.models.models import ConnectionProfile
-
-    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not prof:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    host = db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == prof.host_id).first()
-    if not host or not fp:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Host not found or SSH fingerprint not verified",
-        )
-
-    enforce_session_limit(db, admin.id)
-    session_uuid = str(uuid.uuid4())
-    sess = RemoteTerminalSession(
-        session_uuid=session_uuid,
-        host_id=host.id,
-        user_id=admin.id,
-        profile_id=prof.id,
-        ssh_username=prof.ssh_username,
-        ssh_port=prof.ssh_port,
-        status="pending",
-    )
-    db.add(sess)
-    prof.last_connected_at = datetime.now(timezone.utc)
-    _audit(db, admin.id, "TERMINAL_PROFILE_CONNECT", prof.name, f"session={session_uuid}")
-    db.commit()
-    db.refresh(sess)
-
-    ticket = issue_ws_ticket_db(db, sess)
-    return {
-        "session_uuid": session_uuid,
-        "ws_ticket": ticket,
-        "host_id": host.id,
-        "profile_id": prof.id,
-    }
-
-
-@router.get("/api/terminal/profiles/{profile_id}")
-def get_connection_profile(
-    profile_id: int,
-    db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
-):
-    from app.models.models import ConnectionProfile
-
-    p = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not p:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    return {
-        "id": p.id,
-        "name": p.name,
-        "host_id": p.host_id,
-        "ssh_username": p.ssh_username,
-        "ssh_port": p.ssh_port,
-        "auth_method": p.auth_method,
-        "font_size": p.font_size,
-        "is_favorite": p.is_favorite,
-        "description": p.description,
-        "tags": p.tags,
-        "last_connected_at": p.last_connected_at.isoformat() if p.last_connected_at else None,
-    }
-
-
-@router.post("/api/terminal/profiles/{profile_id}/test")
-async def test_connection_profile(
-    profile_id: int,
-    db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
-):
-    from app.models.models import ConnectionProfile
-
-    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
-    if not prof:
-        raise HTTPException(status_code=404, detail="Connection profile not found")
-    host = db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).first()
-    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == prof.host_id).first()
-    if not host or not fp:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Host not found or SSH fingerprint not verified",
-        )
-
-    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
-    try:
-        auth_kwargs = build_ssh_auth_kwargs(db, prof.id, priv_key)
-        async with asyncssh.connect(
-            host.ip_address,
-            port=prof.ssh_port,
-            username=prof.ssh_username,
-            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
-            **auth_kwargs,
-        ):
-            pass
-        _audit(db, admin.id, "SSH_PROFILE_TEST_SUCCESS", prof.name, f"host={host.hostname}")
-        db.commit()
-        return {"connected": True, "profile_id": prof.id, "hostname": host.hostname}
-    except Exception:
-        _audit(db, admin.id, "SSH_PROFILE_TEST_FAILED", prof.name, f"host={host.hostname}")
-        db.commit()
-        raise HTTPException(status_code=502, detail="SSH authentication or host-key verification failed")

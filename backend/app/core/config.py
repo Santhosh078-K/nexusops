@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "NEXUSOPS"
     APP_ENV: str = "development"
     SECRET_KEY: str = ""
+    CREDENTIAL_ENCRYPTION_KEY: str = ""
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     ALGORITHM: str = "HS256"
 
@@ -29,6 +30,16 @@ class Settings(BaseSettings):
     SOFTWARE_REPO_URL: str = "http://localhost:8080/repository"
     ZABBIX_URL: str = ""
     ZABBIX_API_TOKEN: str = ""
+
+    # Remote Access / Guacamole RDP Gateway
+    GUACAMOLE_URL: str = ""
+    GUACAMOLE_PUBLIC_URL: str = ""
+    GUACAMOLE_JSON_SECRET_KEY: str = ""
+    GUACAMOLE_VERIFY_TLS: bool = True
+    GUACAMOLE_TIMEOUT_SECONDS: int = 15
+    GUACAMOLE_TOKEN_TTL_SECONDS: int = 3600
+    SFTP_MAX_UPLOAD_BYTES: int = 104857600  # 100 MB
+    SSH_TUNNEL_ALLOWED_TARGETS: str = ""
 
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 

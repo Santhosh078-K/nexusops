@@ -24,7 +24,16 @@ async def lifespan(app: FastAPI):
         recover_stale_playbook_jobs(db)
     finally:
         db.close()
-    yield
+    try:
+        yield
+    finally:
+        from app.services.terminal_service import (
+            close_all_active_connections,
+            close_all_active_tunnels,
+        )
+
+        close_all_active_tunnels()
+        close_all_active_connections()
 
 
 app = FastAPI(
