@@ -43,6 +43,8 @@ def _audit(db: Session, user_id: Optional[int], action: str, target: str, detail
 
 class ApproveFingerprintIn(BaseModel):
     port: int = Field(default=22, ge=1, le=65535)
+    expected_fingerprint: Optional[str] = None
+    confirmed: bool = True
     rotate: bool = False
 
 
@@ -70,6 +72,20 @@ def list_linux_terminal_hosts(db: Session = Depends(get_db), _: User = Depends(r
     ]
 
 
+@router.get("/api/terminal/hosts/{host_id}/fingerprint/inspect")
+async def inspect_host_fingerprint(
+    host_id: int,
+    port: int = 22,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    if not host or host.connection_type != "ssh":
+        raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
+    fp = await fetch_ssh_fingerprint(host.ip_address, port)
+    return {"host_id": host.id, "hostname": host.hostname, "port": port, "fingerprint_sha256": fp}
+
+
 @router.post("/api/terminal/hosts/{host_id}/fingerprint/approve")
 async def approve_host_fingerprint(
     host_id: int,
@@ -77,11 +93,18 @@ async def approve_host_fingerprint(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    if not payload.confirmed:
+        raise HTTPException(status_code=400, detail="Explicit administrator confirmation is required")
     host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
     if not host or host.connection_type != "ssh":
         raise HTTPException(status_code=404, detail="Linux SSH inventory host not found")
 
     fp = await fetch_ssh_fingerprint(host.ip_address, payload.port)
+    if payload.expected_fingerprint and payload.expected_fingerprint != fp:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Presented fingerprint does not match expected_fingerprint",
+        )
     existing = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).first()
     if existing:
         if not payload.rotate and existing.fingerprint_sha256 != fp:
@@ -258,10 +281,21 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             except WebSocketDisconnect:
                 pass
 
-        await asyncio.wait_for(
-            asyncio.gather(read_ssh(), read_ws()),
-            timeout=MAX_SESSION_DURATION_SECONDS,
-        )
+        tasks = [asyncio.create_task(read_ssh()), asyncio.create_task(read_ws())]
+        try:
+            done, pending = await asyncio.wait(
+                tasks,
+                timeout=MAX_SESSION_DURATION_SECONDS,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for t in pending:
+                t.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        finally:
+            try:
+                process.close()
+            except Exception:
+                pass
     except HTTPException:
         await websocket.send_text("\r\n[NexusOps Security] Connection rejected.\r\n")
     except Exception:

@@ -49,36 +49,34 @@ def issue_ws_ticket_db(db: Session, sess: RemoteTerminalSession) -> str:
 def consume_ws_ticket_db(
     db: Session, session_uuid: str, ticket: str
 ) -> Optional[RemoteTerminalSession]:
-    """Atomically validate and consume a single-use WebSocket ticket from the database."""
+    """Atomically validate and consume a single-use WebSocket ticket via conditional SQL UPDATE."""
     if not ticket:
         return None
-    sess = (
+    now = datetime.now(timezone.utc)
+    ticket_hash = _hash_ticket(ticket)
+
+    updated = (
+        db.query(RemoteTerminalSession)
+        .filter(
+            RemoteTerminalSession.session_uuid == session_uuid,
+            RemoteTerminalSession.status == "pending",
+            RemoteTerminalSession.ws_ticket_hash == ticket_hash,
+            RemoteTerminalSession.ws_ticket_expires_at >= now,
+        )
+        .update(
+            {"ws_ticket_hash": None, "ws_ticket_expires_at": None},
+            synchronize_session=False,
+        )
+    )
+    db.commit()
+    if updated != 1:
+        return None
+
+    return (
         db.query(RemoteTerminalSession)
         .filter(RemoteTerminalSession.session_uuid == session_uuid)
         .first()
     )
-    if not sess or sess.status != "pending" or not sess.ws_ticket_hash:
-        return None
-
-    now = datetime.now(timezone.utc)
-    exp = sess.ws_ticket_expires_at
-    if exp is None:
-        return None
-    if exp.tzinfo is None:
-        exp = exp.replace(tzinfo=timezone.utc)
-    if now > exp:
-        sess.ws_ticket_hash = None
-        db.commit()
-        return None
-
-    if not secrets.compare_digest(sess.ws_ticket_hash, _hash_ticket(ticket)):
-        return None
-
-    # Single-use: clear ticket hash immediately
-    sess.ws_ticket_hash = None
-    sess.ws_ticket_expires_at = None
-    db.commit()
-    return sess
 
 
 def enforce_session_limit(db: Session, user_id: int) -> None:
