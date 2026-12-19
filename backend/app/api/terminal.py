@@ -525,3 +525,381 @@ def validate_ssh_tunnel(
     )
     db.commit()
     return {"valid": True, "tunnel_type": payload.tunnel_type, "listen_port": payload.listen_port}
+
+
+# ---------------------------------------------------------------------------
+# Phase 5.2: Profile Update/Delete, SFTP Rename/Chmod/Upload/Download,
+# Real SSH Port Forwarding, and Windows WinRM Execution
+# ---------------------------------------------------------------------------
+
+from fastapi import File, UploadFile
+from fastapi.responses import Response
+
+
+@router.put("/api/terminal/profiles/{profile_id}")
+def update_connection_profile(
+    profile_id: int,
+    payload: ConnectionProfileIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    for k, v in payload.model_dump().items():
+        setattr(prof, k, v)
+    _audit(db, admin.id, "SSH_PROFILE_UPDATED", prof.name, f"host_id={prof.host_id}")
+    db.commit()
+    return {"id": prof.id, "name": prof.name}
+
+
+@router.delete("/api/terminal/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_connection_profile(
+    profile_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    from app.models.models import ConnectionProfile
+
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Connection profile not found")
+    _audit(db, admin.id, "SSH_PROFILE_DELETED", prof.name, f"id={prof.id}")
+    db.delete(prof)
+    db.commit()
+
+
+class SftpRenameIn(BaseModel):
+    old_path: str = Field(..., min_length=1, max_length=512)
+    new_path: str = Field(..., min_length=1, max_length=512)
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+
+
+class SftpChmodIn(BaseModel):
+    path: str = Field(..., min_length=1, max_length=512)
+    mode: int = Field(..., ge=0, le=0o777)
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+
+
+@router.post("/api/terminal/sftp/{host_id}/rename")
+async def sftp_rename(
+    host_id: int,
+    payload: SftpRenameIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    old_p = _validate_remote_path(payload.old_path)
+    new_p = _validate_remote_path(payload.new_path)
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=payload.ssh_port,
+            username=payload.ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.rename(old_p, new_p)
+                _audit(db, admin.id, "SFTP_RENAME", host.hostname, f"{old_p} -> {new_p}")
+                db.commit()
+                return {"status": "renamed", "old_path": old_p, "new_path": new_p}
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP rename failed")
+
+
+@router.post("/api/terminal/sftp/{host_id}/chmod")
+async def sftp_chmod(
+    host_id: int,
+    payload: SftpChmodIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_p = _validate_remote_path(payload.path)
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=payload.ssh_port,
+            username=payload.ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                await sftp.chmod(safe_p, payload.mode)
+                _audit(db, admin.id, "SFTP_CHMOD", host.hostname, f"{safe_p} mode={oct(payload.mode)}")
+                db.commit()
+                return {"status": "updated", "path": safe_p, "mode": oct(payload.mode)}
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP chmod failed")
+
+
+@router.post("/api/terminal/sftp/{host_id}/upload")
+async def sftp_upload(
+    host_id: int,
+    remote_path: str,
+    ssh_username: str = "ansible",
+    ssh_port: int = 22,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_p = _validate_remote_path(remote_path)
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+    data = await file.read()
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=ssh_port,
+            username=ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                async with sftp.open(safe_p, "wb") as rf:
+                    await rf.write(data)
+                _audit(db, admin.id, "SFTP_UPLOAD", host.hostname, f"path={safe_p}, bytes={len(data)}")
+                db.commit()
+                return {"status": "uploaded", "path": safe_p, "bytes": len(data)}
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP upload failed")
+
+
+@router.get("/api/terminal/sftp/{host_id}/download")
+async def sftp_download(
+    host_id: int,
+    path: str,
+    ssh_username: str = "ansible",
+    ssh_port: int = 22,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    safe_p = _validate_remote_path(path)
+    host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        async with asyncssh.connect(
+            host.ip_address,
+            port=ssh_port,
+            username=ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        ) as conn:
+            async with conn.start_sftp_client() as sftp:
+                async with sftp.open(safe_p, "rb") as rf:
+                    content = await rf.read()
+                _audit(db, admin.id, "SFTP_DOWNLOAD", host.hostname, f"path={safe_p}, bytes={len(content)}")
+                db.commit()
+                fname = Path(safe_p).name or "download.bin"
+                return Response(
+                    content=content,
+                    media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+                )
+    except Exception:
+        raise HTTPException(status_code=502, detail="SFTP download failed")
+
+
+# ---------------------------------------------------------------------------
+# Real AsyncSSH Port Forwarding & Windows WinRM PowerShell Execution
+# ---------------------------------------------------------------------------
+
+_ACTIVE_TUNNELS: dict[str, dict] = {}
+
+
+class TunnelStartIn(TunnelValidateIn):
+    ssh_username: str = Field(default="ansible", min_length=1, max_length=128)
+    ssh_port: int = Field(default=22, ge=1, le=65535)
+
+
+@router.get("/api/terminal/tunnels")
+def list_active_tunnels(_: User = Depends(require_admin)):
+    return [
+        {
+            "tunnel_id": tid,
+            "host_id": t["host_id"],
+            "tunnel_type": t["tunnel_type"],
+            "bind_address": t["bind_address"],
+            "listen_port": t["listen_port"],
+            "target_host": t["target_host"],
+            "target_port": t["target_port"],
+            "status": "active",
+        }
+        for tid, t in _ACTIVE_TUNNELS.items()
+    ]
+
+
+@router.post("/api/terminal/tunnels/start", status_code=status.HTTP_201_CREATED)
+async def start_ssh_tunnel(
+    payload: TunnelStartIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    if payload.bind_address not in {"127.0.0.1", "localhost"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Unrestricted bind_address is forbidden; bind to 127.0.0.1 or localhost only",
+        )
+    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
+    fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == payload.host_id).first()
+    if not host or not fp:
+        raise HTTPException(status_code=403, detail="Host not found or SSH fingerprint not verified")
+
+    priv_key = SSH_KEY_DIR / "nexusops_ed25519"
+    client_keys = [str(priv_key)] if priv_key.exists() else []
+    try:
+        conn = await asyncssh.connect(
+            host.ip_address,
+            port=payload.ssh_port,
+            username=payload.ssh_username,
+            client_keys=client_keys,
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
+        )
+        if payload.tunnel_type == "local":
+            listener = await conn.forward_local_port(
+                payload.bind_address,
+                payload.listen_port,
+                payload.target_host or "127.0.0.1",
+                payload.target_port or 80,
+            )
+        elif payload.tunnel_type == "remote":
+            listener = await conn.forward_remote_port(
+                payload.bind_address,
+                payload.listen_port,
+                payload.target_host or "127.0.0.1",
+                payload.target_port or 80,
+            )
+        else:
+            listener = await conn.forward_socks(payload.bind_address, payload.listen_port)
+
+        tid = str(uuid.uuid4())
+        _ACTIVE_TUNNELS[tid] = {
+            "host_id": payload.host_id,
+            "tunnel_type": payload.tunnel_type,
+            "bind_address": payload.bind_address,
+            "listen_port": listener.get_port() if hasattr(listener, "get_port") else payload.listen_port,
+            "target_host": payload.target_host,
+            "target_port": payload.target_port,
+            "conn": conn,
+            "listener": listener,
+        }
+        _audit(db, admin.id, "SSH_TUNNEL_STARTED", host.hostname, f"id={tid}, type={payload.tunnel_type}")
+        db.commit()
+        return {"tunnel_id": tid, "status": "active", "listen_port": _ACTIVE_TUNNELS[tid]["listen_port"]}
+    except Exception:
+        raise HTTPException(status_code=502, detail="Failed to start SSH tunnel")
+
+
+@router.post("/api/terminal/tunnels/{tunnel_id}/stop")
+def stop_ssh_tunnel(
+    tunnel_id: str,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    t = _ACTIVE_TUNNELS.pop(tunnel_id, None)
+    if not t:
+        raise HTTPException(status_code=404, detail="Active tunnel not found")
+    try:
+        t["listener"].close()
+        t["conn"].close()
+    except Exception:
+        pass
+    _audit(db, admin.id, "SSH_TUNNEL_STOPPED", f"tunnel:{tunnel_id}", "Stopped by administrator")
+    db.commit()
+    return {"tunnel_id": tunnel_id, "status": "stopped"}
+
+
+class WinrmExecIn(BaseModel):
+    host_id: int
+    username: str = Field(..., min_length=1, max_length=128)
+    password: str = Field(..., min_length=1)
+    command: str = Field(..., min_length=1, max_length=2000)
+    port: int = Field(default=5985, ge=1, le=65535)
+    transport: str = Field(default="ntlm", pattern="^(ntlm|kerberos|basic)$")
+    verify_tls: bool = True
+
+
+@router.post("/api/terminal/winrm/execute")
+def execute_winrm_powershell(
+    payload: WinrmExecIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    import os
+    import subprocess
+    import tempfile
+
+    host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
+    if not host or host.connection_type != "winrm":
+        raise HTTPException(status_code=404, detail="Windows WinRM inventory host not found")
+
+    cert_mode = "validate" if payload.verify_tls else "ignore"
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tmp:
+            os.chmod(tmp.name, 0o600)
+            json.dump(
+                {
+                    "ansible_connection": "winrm",
+                    "ansible_port": payload.port,
+                    "ansible_winrm_transport": payload.transport,
+                    "ansible_winrm_server_cert_validation": cert_mode,
+                    "ansible_user": payload.username,
+                    "ansible_password": payload.password,
+                },
+                tmp,
+            )
+            tmp_path = Path(tmp.name)
+
+        res = subprocess.run(
+            [
+                "ansible",
+                host.ip_address,
+                "-i",
+                f"{host.ip_address},",
+                "-m",
+                "ansible.windows.win_shell",
+                "-a",
+                payload.command,
+                "-e",
+                f"@{tmp_path}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        _audit(db, admin.id, "WINRM_POWERSHELL_EXEC", host.hostname, f"rc={res.returncode}")
+        db.commit()
+        return {
+            "host_id": host.id,
+            "hostname": host.hostname,
+            "returncode": res.returncode,
+            "stdout": res.stdout,
+            "stderr": res.stderr,
+        }
+    finally:
+        if tmp_path and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)

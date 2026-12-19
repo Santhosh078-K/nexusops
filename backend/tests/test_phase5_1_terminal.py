@@ -138,3 +138,58 @@ def test_terminal_rbac_fingerprint_pinning_and_db_ticket(client: TestClient):
 
     close_res = client.post(f"/api/terminal/sessions/{s_uuid}/close", headers=admin_headers)
     assert close_res.status_code == 200
+
+
+def test_phase5_2_profiles_sftp_tunnels_and_winrm_rbac(client: TestClient):
+    admin_headers = _get_headers("administrator", "phase5_1_admin")
+    op_headers = _get_headers("operator", "phase5_1_op")
+
+    db = SessionLocal()
+    try:
+        host = db.query(InventoryHost).filter(InventoryHost.hostname == "term-linux-01").first()
+        host_id = host.id
+        from app.models.models import ConnectionProfile
+        db.query(ConnectionProfile).filter(ConnectionProfile.name == "Test-Profile-52").delete()
+        db.commit()
+    finally:
+        db.close()
+
+    # Profile CRUD
+    p_res = client.post(
+        "/api/terminal/profiles",
+        headers=admin_headers,
+        json={"name": "Test-Profile-52", "host_id": host_id, "ssh_username": "ansible", "ssh_port": 22},
+    )
+    assert p_res.status_code == 201
+    p_id = p_res.json()["id"]
+
+    upd = client.put(
+        f"/api/terminal/profiles/{p_id}",
+        headers=admin_headers,
+        json={"name": "Test-Profile-52", "host_id": host_id, "ssh_username": "ubuntu", "ssh_port": 2222},
+    )
+    assert upd.status_code == 200
+    assert client.delete(f"/api/terminal/profiles/{p_id}", headers=admin_headers).status_code == 204
+
+    # SFTP path traversal blocked
+    trav = client.get(
+        f"/api/terminal/sftp/{host_id}/list?path=../../etc",
+        headers=admin_headers,
+    )
+    assert trav.status_code == 400
+
+    # Unrestricted tunnel bind_address blocked
+    bad_tun = client.post(
+        "/api/terminal/tunnels/start",
+        headers=admin_headers,
+        json={"host_id": host_id, "tunnel_type": "local", "bind_address": "0.0.0.0", "listen_port": 9090},
+    )
+    assert bad_tun.status_code == 403
+
+    # Operator blocked from WinRM execute
+    win_op = client.post(
+        "/api/terminal/winrm/execute",
+        headers=op_headers,
+        json={"host_id": host_id, "username": "Admin", "password": "pw", "command": "whoami"},
+    )
+    assert win_op.status_code == 403
