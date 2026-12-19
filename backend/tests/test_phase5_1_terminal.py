@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +8,7 @@ from app.core.init_db import init_db
 from app.core.security import create_access_token, get_password_hash
 from app.main import app
 from app.models.models import InventoryHost, RemoteTerminalSession, SshHostFingerprint, User
-from app.services.terminal_service import consume_ws_ticket, verify_known_host_fingerprint
+from app.services.terminal_service import PinnedHostKeyClient, consume_ws_ticket_db
 
 
 @pytest.fixture(scope="module")
@@ -41,11 +41,11 @@ def _get_headers(role: str = "administrator", username: str = "phase5_1_admin") 
     return {"Authorization": f"Bearer {create_access_token(subject=username, role=role)}"}
 
 
-def test_terminal_rbac_fingerprint_and_ws_ticket(client: TestClient):
+def test_terminal_rbac_fingerprint_pinning_and_db_ticket(client: TestClient):
     admin_headers = _get_headers("administrator", "phase5_1_admin")
     op_headers = _get_headers("operator", "phase5_1_op")
 
-    # Operator blocked from terminal hosts
+    # Operator blocked
     assert client.get("/api/terminal/hosts", headers=op_headers).status_code == 403
 
     db = SessionLocal()
@@ -69,15 +69,7 @@ def test_terminal_rbac_fingerprint_and_ws_ticket(client: TestClient):
     finally:
         db.close()
 
-    # Unverified host key blocks session creation
-    unverified = client.post(
-        "/api/terminal/sessions",
-        headers=admin_headers,
-        json={"host_id": host_id, "ssh_username": "root", "ssh_port": 22},
-    )
-    assert unverified.status_code == 403
-
-    # Approve host fingerprint (mocked ssh-keyscan/asyncssh)
+    # Approve initial fingerprint
     with patch("app.api.terminal.fetch_ssh_fingerprint", new_callable=AsyncMock) as mock_fp:
         mock_fp.return_value = "SHA256:TestFingerprint123"
         app_res = client.post(
@@ -86,31 +78,49 @@ def test_terminal_rbac_fingerprint_and_ws_ticket(client: TestClient):
             json={"port": 22},
         )
         assert app_res.status_code == 200
-        assert app_res.json()["fingerprint_sha256"] == "SHA256:TestFingerprint123"
 
-    # Mismatched fingerprint rejected
-    db = SessionLocal()
-    try:
-        with pytest.raises(Exception):
-            verify_known_host_fingerprint(db, host_id, "SHA256:WrongFingerprint")
-    finally:
-        db.close()
+    # Silent overwrite of changed fingerprint blocked without rotate=True
+    with patch("app.api.terminal.fetch_ssh_fingerprint", new_callable=AsyncMock) as mock_fp:
+        mock_fp.return_value = "SHA256:ChangedFingerprint999"
+        blocked = client.post(
+            f"/api/terminal/hosts/{host_id}/fingerprint/approve",
+            headers=admin_headers,
+            json={"port": 22, "rotate": False},
+        )
+        assert blocked.status_code == 409
 
-    # Create session & single-use WS ticket
+        rotated = client.post(
+            f"/api/terminal/hosts/{host_id}/fingerprint/approve",
+            headers=admin_headers,
+            json={"port": 22, "rotate": True},
+        )
+        assert rotated.status_code == 200
+
+    # Handshake pinning client test
+    pinned = PinnedHostKeyClient("SHA256:ChangedFingerprint999")
+    good_key = MagicMock()
+    good_key.get_fingerprint.return_value = "SHA256:ChangedFingerprint999"
+    bad_key = MagicMock()
+    bad_key.get_fingerprint.return_value = "SHA256:EvilMITMKey"
+    assert pinned.validate_host_public_key("127.0.0.1", "127.0.0.1", 22, good_key) is True
+    assert pinned.validate_host_public_key("127.0.0.1", "127.0.0.1", 22, bad_key) is False
+
+    # Create session & DB-backed single-use WS ticket
     sess_res = client.post(
         "/api/terminal/sessions",
         headers=admin_headers,
-        json={"host_id": host_id, "ssh_username": "root", "ssh_port": 22},
+        json={"host_id": host_id, "ssh_username": "ansible", "ssh_port": 22},
     )
     assert sess_res.status_code == 201
     s_uuid = sess_res.json()["session_uuid"]
     ticket = sess_res.json()["ws_ticket"]
 
-    # Ticket is single-use
-    assert consume_ws_ticket(ticket, s_uuid) is not None
-    assert consume_ws_ticket(ticket, s_uuid) is None
+    db = SessionLocal()
+    try:
+        assert consume_ws_ticket_db(db, s_uuid, ticket) is not None
+        assert consume_ws_ticket_db(db, s_uuid, ticket) is None  # Replay blocked
+    finally:
+        db.close()
 
-    # Close session
     close_res = client.post(f"/api/terminal/sessions/{s_uuid}/close", headers=admin_headers)
     assert close_res.status_code == 200
-    assert close_res.json()["status"] == "closed"

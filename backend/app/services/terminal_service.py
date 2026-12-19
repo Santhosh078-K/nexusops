@@ -1,6 +1,6 @@
+import hashlib
 import secrets
-import time
-from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 import asyncssh
@@ -14,51 +14,71 @@ WS_TICKET_TTL_SECONDS = 60
 IDLE_TIMEOUT_SECONDS = 900
 MAX_SESSION_DURATION_SECONDS = 3600
 
-
-@dataclass
-class WsTicket:
-    session_uuid: str
-    user_id: int
-    host_id: int
-    ssh_username: str
-    ssh_port: int
-    expires_at: float
-
-
-# Single-use, short-lived WebSocket tickets (never put long-lived JWT in WS URLs)
-_WS_TICKETS: Dict[str, WsTicket] = {}
 # Active AsyncSSH connections keyed by session_uuid
 _ACTIVE_CONNECTIONS: Dict[str, asyncssh.SSHClientConnection] = {}
 
 
-def issue_ws_ticket(
-    session_uuid: str,
-    user_id: int,
-    host_id: int,
-    ssh_username: str,
-    ssh_port: int,
-) -> str:
+class PinnedHostKeyClient(asyncssh.SSHClient):
+    """AsyncSSH client that pins and verifies the server's SHA-256 host key during handshake."""
+
+    def __init__(self, expected_fingerprint: str):
+        self.expected_fingerprint = expected_fingerprint
+
+    def validate_host_public_key(
+        self, host: str, addr: str, port: int, key: asyncssh.SSHKey
+    ) -> bool:
+        presented = key.get_fingerprint("sha256")
+        return secrets.compare_digest(presented, self.expected_fingerprint)
+
+
+def _hash_ticket(ticket: str) -> str:
+    return hashlib.sha256(ticket.encode("utf-8")).hexdigest()
+
+
+def issue_ws_ticket_db(db: Session, sess: RemoteTerminalSession) -> str:
+    """Issue a single-use, short-lived WebSocket ticket stored hashed in the database."""
     ticket = secrets.token_urlsafe(32)
-    _WS_TICKETS[ticket] = WsTicket(
-        session_uuid=session_uuid,
-        user_id=user_id,
-        host_id=host_id,
-        ssh_username=ssh_username,
-        ssh_port=ssh_port,
-        expires_at=time.monotonic() + WS_TICKET_TTL_SECONDS,
+    sess.ws_ticket_hash = _hash_ticket(ticket)
+    sess.ws_ticket_expires_at = datetime.now(timezone.utc) + timedelta(
+        seconds=WS_TICKET_TTL_SECONDS
     )
+    db.commit()
     return ticket
 
 
-def consume_ws_ticket(ticket: str, session_uuid: str) -> Optional[WsTicket]:
-    data = _WS_TICKETS.pop(ticket, None)
-    if not data:
+def consume_ws_ticket_db(
+    db: Session, session_uuid: str, ticket: str
+) -> Optional[RemoteTerminalSession]:
+    """Atomically validate and consume a single-use WebSocket ticket from the database."""
+    if not ticket:
         return None
-    if time.monotonic() > data.expires_at:
+    sess = (
+        db.query(RemoteTerminalSession)
+        .filter(RemoteTerminalSession.session_uuid == session_uuid)
+        .first()
+    )
+    if not sess or sess.status != "pending" or not sess.ws_ticket_hash:
         return None
-    if data.session_uuid != session_uuid:
+
+    now = datetime.now(timezone.utc)
+    exp = sess.ws_ticket_expires_at
+    if exp is None:
         return None
-    return data
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if now > exp:
+        sess.ws_ticket_hash = None
+        db.commit()
+        return None
+
+    if not secrets.compare_digest(sess.ws_ticket_hash, _hash_ticket(ticket)):
+        return None
+
+    # Single-use: clear ticket hash immediately
+    sess.ws_ticket_hash = None
+    sess.ws_ticket_expires_at = None
+    db.commit()
+    return sess
 
 
 def enforce_session_limit(db: Session, user_id: int) -> None:
@@ -92,20 +112,3 @@ async def fetch_ssh_fingerprint(ip_address: str, port: int = 22) -> str:
     if not key:
         raise HTTPException(status_code=502, detail="Could not retrieve SSH host key")
     return key.get_fingerprint("sha256")
-
-
-def verify_known_host_fingerprint(
-    db: Session, host_id: int, presented_fp: str
-) -> None:
-    """Strictly verify presented SSH host-key fingerprint against approved DB record."""
-    rec = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host_id).first()
-    if not rec:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unknown SSH host key. Administrator must verify and approve the host fingerprint first.",
-        )
-    if rec.fingerprint_sha256 != presented_fp:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="SSH host key mismatch! Possible MITM or host key change detected.",
-        )

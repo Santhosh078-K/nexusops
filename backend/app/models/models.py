@@ -608,6 +608,8 @@ class RemoteTerminalSession(Base):
     ssh_username: Mapped[str] = mapped_column(String(128), nullable=False)
     ssh_port: Mapped[int] = mapped_column(Integer, nullable=False, default=22)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)  # pending, active, closed, timeout, failed
+    ws_ticket_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    ws_ticket_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     close_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

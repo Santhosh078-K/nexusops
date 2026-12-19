@@ -17,7 +17,7 @@ interface LinuxHost {
 export function RemoteTerminalPage() {
   const [hosts, setHosts] = useState<LinuxHost[]>([]);
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
-  const [sshUser, setSshUser] = useState("root");
+  const [sshUser, setSshUser] = useState("ansible");
   const [sshPort, setSshPort] = useState(22);
   const [status, setStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [sessionUuid, setSessionUuid] = useState<string | null>(null);
@@ -26,6 +26,7 @@ export function RemoteTerminalPage() {
   const termRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const onDataDispRef = useRef<{ dispose: () => void } | null>(null);
 
   const apiFetch = async (url: string, opts: RequestInit = {}) => {
     const token = getToken();
@@ -89,6 +90,8 @@ export function RemoteTerminalPage() {
   }, []);
 
   const handleDisconnect = async () => {
+    onDataDispRef.current?.dispose();
+    onDataDispRef.current = null;
     wsRef.current?.close();
     wsRef.current = null;
     if (sessionUuid) {
@@ -100,6 +103,14 @@ export function RemoteTerminalPage() {
 
   const handleConnect = async () => {
     if (!selectedHostId) return;
+    if (!sshUser.trim()) {
+      setError("SSH username is required");
+      return;
+    }
+    if (sshPort < 1 || sshPort > 65535) {
+      setError("SSH port must be between 1 and 65535");
+      return;
+    }
     setError(null);
     setStatus("connecting");
     try {
@@ -107,7 +118,7 @@ export function RemoteTerminalPage() {
         method: "POST",
         body: JSON.stringify({
           host_id: selectedHostId,
-          ssh_username: sshUser,
+          ssh_username: sshUser.trim(),
           ssh_port: sshPort,
         }),
       });
@@ -118,27 +129,30 @@ export function RemoteTerminalPage() {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      onDataDispRef.current?.dispose();
+      onDataDispRef.current = xtermRef.current?.onData((data) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(data);
+        }
+      }) || null;
+
       ws.onopen = () => {
-        setStatus("connected");
         xtermRef.current?.clear();
         xtermRef.current?.focus();
       };
       ws.onmessage = (ev) => {
+        setStatus("connected");
         xtermRef.current?.write(ev.data);
       };
       ws.onclose = () => {
+        onDataDispRef.current?.dispose();
+        onDataDispRef.current = null;
         setStatus("disconnected");
       };
       ws.onerror = () => {
         setError("WebSocket terminal error");
         setStatus("disconnected");
       };
-
-      xtermRef.current?.onData((data) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(data);
-        }
-      });
     } catch (e: any) {
       setError(e.message);
       setStatus("disconnected");

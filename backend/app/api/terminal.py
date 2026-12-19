@@ -24,13 +24,13 @@ from app.services.onboarding_service import SSH_KEY_DIR
 from app.services.terminal_service import (
     IDLE_TIMEOUT_SECONDS,
     MAX_SESSION_DURATION_SECONDS,
-    consume_ws_ticket,
+    PinnedHostKeyClient,
+    consume_ws_ticket_db,
     enforce_session_limit,
     fetch_ssh_fingerprint,
-    issue_ws_ticket,
+    issue_ws_ticket_db,
     register_active_connection,
     unregister_active_connection,
-    verify_known_host_fingerprint,
 )
 
 settings = get_settings()
@@ -43,6 +43,7 @@ def _audit(db: Session, user_id: Optional[int], action: str, target: str, detail
 
 class ApproveFingerprintIn(BaseModel):
     port: int = Field(default=22, ge=1, le=65535)
+    rotate: bool = False
 
 
 class CreateSessionIn(BaseModel):
@@ -83,6 +84,11 @@ async def approve_host_fingerprint(
     fp = await fetch_ssh_fingerprint(host.ip_address, payload.port)
     existing = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).first()
     if existing:
+        if not payload.rotate and existing.fingerprint_sha256 != fp:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Host already has an approved fingerprint. Set rotate=true to explicitly rotate.",
+            )
         existing.fingerprint_sha256 = fp
         existing.port = payload.port
         existing.approved_by = admin.id
@@ -134,14 +140,9 @@ def create_terminal_session(
     db.add(sess)
     _audit(db, admin.id, "TERMINAL_SESSION_CREATED", host.hostname, f"session={session_uuid}")
     db.commit()
+    db.refresh(sess)
 
-    ticket = issue_ws_ticket(
-        session_uuid=session_uuid,
-        user_id=admin.id,
-        host_id=host.id,
-        ssh_username=payload.ssh_username,
-        ssh_port=payload.ssh_port,
-    )
+    ticket = issue_ws_ticket_db(db, sess)
     return {"session_uuid": session_uuid, "ws_ticket": ticket, "host_id": host.id}
 
 
@@ -186,44 +187,43 @@ def close_terminal_session(
 @router.websocket("/ws/terminal/{session_uuid}")
 async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: str = ""):
     origin = websocket.headers.get("origin")
-    if origin and origin not in settings.cors_origins_list:
+    if not origin or origin not in settings.cors_origins_list:
         await websocket.close(code=1008)
         return
-
-    ticket_data = consume_ws_ticket(ticket, session_uuid)
-    if not ticket_data:
-        await websocket.close(code=1008)
-        return
-
-    await websocket.accept()
 
     db = SessionLocal()
     conn: Optional[asyncssh.SSHClientConnection] = None
+    user_id: Optional[int] = None
     try:
-        sess = db.query(RemoteTerminalSession).filter(RemoteTerminalSession.session_uuid == session_uuid).first()
-        host = db.query(InventoryHost).filter(InventoryHost.id == ticket_data.host_id).first()
-        if not sess or not host or sess.user_id != ticket_data.user_id:
-            await websocket.send_text("\r\n[NexusOps] Unauthorized or invalid session.\r\n")
+        sess = consume_ws_ticket_db(db, session_uuid, ticket)
+        if not sess:
             await websocket.close(code=1008)
             return
+        user_id = sess.user_id
 
-        presented_fp = await fetch_ssh_fingerprint(host.ip_address, ticket_data.ssh_port)
-        verify_known_host_fingerprint(db, host.id, presented_fp)
+        await websocket.accept()
+
+        host = db.query(InventoryHost).filter(InventoryHost.id == sess.host_id).first()
+        fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == sess.host_id).first()
+        if not host or not fp:
+            await websocket.send_text("\r\n[NexusOps] Host or approved fingerprint not found.\r\n")
+            await websocket.close(code=1008)
+            return
 
         priv_key = SSH_KEY_DIR / "nexusops_ed25519"
         client_keys = [str(priv_key)] if priv_key.exists() else []
 
         conn = await asyncssh.connect(
             host.ip_address,
-            port=ticket_data.ssh_port,
-            username=ticket_data.ssh_username,
+            port=sess.ssh_port,
+            username=sess.ssh_username,
             client_keys=client_keys,
-            known_hosts=None,  # Already strictly verified via verify_known_host_fingerprint above
+            client_factory=lambda: PinnedHostKeyClient(fp.fingerprint_sha256),
         )
         register_active_connection(session_uuid, conn)
 
         sess.status = "active"
-        _audit(db, ticket_data.user_id, "TERMINAL_CONNECTED", host.hostname, f"session={session_uuid}")
+        _audit(db, user_id, "TERMINAL_CONNECTED", host.hostname, f"session={session_uuid}")
         db.commit()
 
         process = await conn.create_process(term_type="xterm-256color", term_size=(120, 32))
@@ -262,10 +262,10 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             asyncio.gather(read_ssh(), read_ws()),
             timeout=MAX_SESSION_DURATION_SECONDS,
         )
-    except HTTPException as exc:
-        await websocket.send_text(f"\r\n[NexusOps Security] {exc.detail}\r\n")
-    except Exception as exc:
-        await websocket.send_text(f"\r\n[NexusOps] SSH connection error: {exc}\r\n")
+    except HTTPException:
+        await websocket.send_text("\r\n[NexusOps Security] Connection rejected.\r\n")
+    except Exception:
+        await websocket.send_text("\r\n[NexusOps] SSH authentication or connection failed.\r\n")
     finally:
         unregister_active_connection(session_uuid)
         sess = db.query(RemoteTerminalSession).filter(RemoteTerminalSession.session_uuid == session_uuid).first()
@@ -273,7 +273,7 @@ async def terminal_websocket(websocket: WebSocket, session_uuid: str, ticket: st
             sess.status = "closed"
             sess.ended_at = datetime.now(timezone.utc)
             sess.close_reason = "Disconnected"
-            _audit(db, ticket_data.user_id, "TERMINAL_DISCONNECTED", session_uuid, "Session ended")
+            _audit(db, user_id, "TERMINAL_DISCONNECTED", session_uuid, "Session ended")
             db.commit()
         db.close()
         try:
