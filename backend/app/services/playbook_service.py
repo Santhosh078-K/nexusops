@@ -188,6 +188,108 @@ def run_ansible_syntax_check(resolved_path: Path) -> Tuple[bool, str, str, str]:
         return False, "ansible-playbook binary not found on control node.", "", ""
 
 
+def parse_runner_host_results(
+    runner: Any,
+    hostnames: List[str],
+) -> Dict[str, Dict[str, Any]]:
+    """Extract true per-host statuses, errors, and task results from an ansible-runner run.
+
+    Iterates `runner.events` once so generator-backed event streams are not exhausted.
+    """
+    raw_stats = getattr(runner, "stats", None)
+    has_real_stats = isinstance(raw_stats, dict)
+
+    ok_map = raw_stats.get("ok", {}) if has_real_stats and isinstance(raw_stats.get("ok"), dict) else {}
+    changed_map = raw_stats.get("changed", {}) if has_real_stats and isinstance(raw_stats.get("changed"), dict) else {}
+    failures_map = raw_stats.get("failures", {}) if has_real_stats and isinstance(raw_stats.get("failures"), dict) else {}
+    dark_map = raw_stats.get("dark", {}) if has_real_stats and isinstance(raw_stats.get("dark"), dict) else {}
+    skipped_map = raw_stats.get("skipped", {}) if has_real_stats and isinstance(raw_stats.get("skipped"), dict) else {}
+
+    errors_by_host: Dict[str, List[str]] = {h: [] for h in hostnames}
+    task_ok_by_host: Dict[str, Dict[str, Dict[str, Any]]] = {h: {} for h in hostnames}
+    task_failed_by_host: Dict[str, Dict[str, Dict[str, Any]]] = {h: {} for h in hostnames}
+    task_skipped_by_host: Dict[str, set[str]] = {h: set() for h in hostnames}
+
+    raw_events = getattr(runner, "events", None)
+    if raw_events is not None:
+        try:
+            event_iter = iter(raw_events)
+        except TypeError:
+            event_iter = iter(())
+        for ev in event_iter:
+            if not isinstance(ev, dict):
+                continue
+            ev_type = ev.get("event")
+            ed = ev.get("event_data") or {}
+            host = ed.get("host")
+            task = str(ed.get("task") or "")
+            res = ed.get("res") or {}
+            if not host:
+                continue
+            errors_by_host.setdefault(host, [])
+            task_ok_by_host.setdefault(host, {})
+            task_failed_by_host.setdefault(host, {})
+            task_skipped_by_host.setdefault(host, set())
+
+            if ev_type == "runner_on_ok" and isinstance(res, dict):
+                task_ok_by_host[host][task] = res
+            elif ev_type == "runner_on_skipped":
+                task_skipped_by_host[host].add(task)
+            elif ev_type in {"runner_on_failed", "runner_on_unreachable"}:
+                if isinstance(res, dict):
+                    task_failed_by_host[host][task] = res
+                    msg = (
+                        res.get("msg")
+                        or res.get("stderr")
+                        or res.get("module_stderr")
+                        or ""
+                    )
+                    if msg:
+                        errors_by_host[host].append(redact_secrets(str(msg)))
+
+    results: Dict[str, Dict[str, Any]] = {}
+    runner_rc = getattr(runner, "rc", None)
+    for host in hostnames:
+        ok_cnt = int(ok_map.get(host, 0) or 0)
+        changed_cnt = int(changed_map.get(host, 0) or 0)
+        fail_cnt = int(failures_map.get(host, 0) or 0)
+        dark_cnt = int(dark_map.get(host, 0) or 0)
+        skip_cnt = int(skipped_map.get(host, 0) or 0)
+
+        if has_real_stats:
+            if dark_cnt > 0:
+                status = "unreachable"
+            elif fail_cnt > 0:
+                status = "failed"
+            elif changed_cnt > 0:
+                status = "changed"
+            elif ok_cnt > 0:
+                status = "ok"
+            elif skip_cnt > 0:
+                status = "skipped"
+            else:
+                status = "skipped" if runner_rc == 0 else "failed"
+        else:
+            status = "ok" if runner_rc == 0 else "failed"
+
+        err_list = errors_by_host.get(host, [])
+        err_msg = " | ".join(err_list)[:2000] if err_list else None
+        results[host] = {
+            "status": status,
+            "ok": ok_cnt,
+            "changed": changed_cnt,
+            "failures": fail_cnt,
+            "dark": dark_cnt,
+            "skipped": skip_cnt,
+            "error_message": err_msg,
+            "has_real_stats": has_real_stats,
+            "task_ok": task_ok_by_host.get(host, {}),
+            "task_failed": task_failed_by_host.get(host, {}),
+            "task_skipped": task_skipped_by_host.get(host, set()),
+        }
+    return results
+
+
 def execute_playbook(
     db: Session,
     playbook: Playbook,
@@ -234,10 +336,14 @@ def execute_playbook(
     }
 
     started_at = datetime.now(timezone.utc)
+    extra_vars_json = json.dumps(clean_extra_vars) if clean_extra_vars else None
     if existing_job is not None:
         job = existing_job
         job.status = "running"
         job.started_at = started_at
+        job.check_mode = check_mode
+        job.forks = forks
+        job.extra_vars = extra_vars_json
     else:
         job = Job(
             job_name=f"Playbook: {playbook.name}",
@@ -245,14 +351,19 @@ def execute_playbook(
             status="running",
             target_hosts=", ".join(h.hostname for h in hosts),
             check_mode=check_mode,
+            forks=forks,
+            extra_vars=extra_vars_json,
             started_by=user.id,
             started_at=started_at,
         )
         db.add(job)
-    db.flush()
+    # Commit before launching ansible-runner so SQLite does NOT hold a write lock during execution.
+    db.commit()
+    db.refresh(job)
 
     stdout_text = ""
     stderr_text = ""
+    hostnames = [h.hostname for h in hosts]
 
     with tempfile.TemporaryDirectory(prefix="nexusops_pb_") as tmpdir:
         os.chmod(tmpdir, 0o700)
@@ -281,20 +392,39 @@ def execute_playbook(
         if runner.stderr:
             stderr_text = redact_secrets(runner.stderr.read())
 
+        per_host = parse_runner_host_results(runner, hostnames)
+
+        completed_at = datetime.now(timezone.utc)
         db.refresh(job)
-        if job.status != "cancelled":
-            job.status = "completed" if runner.rc == 0 else "failed"
-            job.completed_at = datetime.now(timezone.utc)
+        base_start = job.started_at or started_at
+        if base_start.tzinfo is None:
+            base_start = base_start.replace(tzinfo=timezone.utc)
+        job.execution_duration = round(max(0.0, (completed_at - base_start).total_seconds()), 3)
+
+        any_host_failed = any(
+            info["status"] in {"failed", "unreachable"} for info in per_host.values()
+        )
+        if cancel_event and cancel_event.is_set():
+            job.status = "cancelled"
+            job.cancel_requested = True
+            job.completed_at = completed_at
+        elif job.status != "cancelled":
+            job.status = "completed" if (runner.rc == 0 and not any_host_failed) else "failed"
+            job.completed_at = completed_at
 
         for h in hosts:
-            res_status = "cancelled" if job.status == "cancelled" else ("ok" if runner.rc == 0 else "failed")
+            h_info = per_host[h.hostname]
+            res_status = "cancelled" if job.status == "cancelled" else h_info["status"]
+            err_msg = h_info["error_message"]
+            if not err_msg and res_status in {"failed", "unreachable"} and stderr_text:
+                err_msg = stderr_text[:2000]
             db.add(
                 JobResult(
                     job_id=job.id,
                     hostname=h.hostname,
                     status=res_status,
                     output=stdout_text[:4000] if stdout_text else None,
-                    error_message=stderr_text[:2000] if runner.rc != 0 and stderr_text else None,
+                    error_message=err_msg,
                 )
             )
 

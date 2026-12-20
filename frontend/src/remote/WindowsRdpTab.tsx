@@ -19,6 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { getToken } from "../services/api";
 import {
   formatDuration,
   formatRelativeTime,
@@ -126,6 +127,30 @@ export function WindowsRdpTab({
   useEffect(() => {
     onActiveCountChange(activeTabs.length);
   }, [activeTabs.length, onActiveCountChange]);
+
+  const activeTabsRef = useRef<ActiveRdpTab[]>([]);
+  useEffect(() => {
+    activeTabsRef.current = activeTabs;
+  }, [activeTabs]);
+
+  useEffect(() => {
+    const closeOpenSessions = () => {
+      const token = getToken();
+      if (!token) return;
+      for (const tab of activeTabsRef.current) {
+        fetch(`/api/rdp/sessions/${tab.sessionUuid}/close`, {
+          method: "POST",
+          keepalive: true,
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {});
+      }
+    };
+    window.addEventListener("pagehide", closeOpenSessions);
+    return () => {
+      window.removeEventListener("pagehide", closeOpenSessions);
+      closeOpenSessions();
+    };
+  }, []);
 
   const openCreate = () => {
     setEditing(null);

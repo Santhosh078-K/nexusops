@@ -200,6 +200,8 @@ class Job(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)  # queued, running, completed, failed, cancelled
     target_hosts: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     check_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    forks: Mapped[int] = mapped_column(Integer, nullable=False, default=5, server_default="5")
+    extra_vars: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     started_by: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )

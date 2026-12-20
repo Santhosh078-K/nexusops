@@ -14,13 +14,17 @@ from app.models.models import (
     SoftwareDeploymentResult,
     SoftwarePackage,
 )
-from app.services.software_service import SOFTWARE_STORAGE_ROOT, redact_secrets
+from app.services.playbook_service import parse_runner_host_results
+from app.services.software_service import redact_secrets
 
 settings = get_settings()
 
 # Track cancellation flags per deployment ID
 _CANCEL_FLAGS: Dict[int, threading.Event] = {}
 _PLAYBOOK_DIR = Path(__file__).resolve().parents[3] / "ansible" / "playbooks" / "software"
+
+_LINUX_VERIFY_TASK = "Verify package installation via dpkg-query"
+_WINDOWS_VERIFY_TASK = "Verify installation completed"
 
 
 def request_deployment_cancel(deployment_id: int) -> None:
@@ -47,6 +51,59 @@ def _build_ephemeral_inventory(hosts: List[InventoryHost]) -> dict:
     return {"all": {"hosts": host_vars}}
 
 
+def _evaluate_host_deployment_outcome(
+    target_os: str,
+    host_info: dict,
+    runner_rc: Optional[int],
+) -> tuple[str, str, Optional[str]]:
+    """Return (status, verification_status, error_message) from real per-host runner stats/events."""
+    raw_status = host_info["status"]
+    err_msg = host_info.get("error_message")
+
+    if raw_status == "unreachable":
+        return "unreachable", "failed", err_msg or "Host was unreachable"
+    if raw_status == "failed":
+        return "failed", "failed", err_msg or f"Ansible task failed (rc={runner_rc})"
+    if raw_status == "skipped":
+        return "skipped", "unverified", err_msg or "Host was skipped; installation did not run"
+
+    # Host reported ok/changed — check genuine verification task result when events are available.
+    task_ok: dict = host_info.get("task_ok") or {}
+    task_failed: dict = host_info.get("task_failed") or {}
+    task_skipped: set = host_info.get("task_skipped") or set()
+    has_real_stats = bool(host_info.get("has_real_stats"))
+
+    if target_os == "linux":
+        if _LINUX_VERIFY_TASK in task_failed:
+            return "failed", "failed", err_msg or "Package verification (dpkg-query) failed"
+        if _LINUX_VERIFY_TASK in task_ok:
+            stdout = str(task_ok[_LINUX_VERIFY_TASK].get("stdout") or "")
+            if "install ok installed" in stdout:
+                return "success", "verified", None
+            return (
+                "failed",
+                "failed",
+                f"Package not confirmed installed (dpkg-query: {stdout.strip()[:160]})",
+            )
+        if _LINUX_VERIFY_TASK in task_skipped:
+            return "failed", "unverified", "Package verification task was skipped"
+        if has_real_stats:
+            return "success", "unverified", "Installation completed, but dpkg-query verification event was missing"
+    else:
+        if _WINDOWS_VERIFY_TASK in task_failed:
+            return "failed", "failed", err_msg or "Windows installation verification failed"
+        if _WINDOWS_VERIFY_TASK in task_ok:
+            return "success", "verified", None
+        if _WINDOWS_VERIFY_TASK in task_skipped:
+            return "failed", "unverified", "Windows installation verification task was skipped"
+        if has_real_stats:
+            return "success", "unverified", "Installation completed, but verification task event was missing"
+
+    if runner_rc == 0:
+        return "success", "unverified", "No per-host verification events reported by runner"
+    return "failed", "failed", err_msg or f"Ansible runner exited with code {runner_rc}"
+
+
 def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]] = None) -> None:
     cancel_event = threading.Event()
     _CANCEL_FLAGS[deployment_id] = cancel_event
@@ -54,24 +111,53 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
     db = SessionLocal()
     try:
         deployment = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
-        if not deployment:
-            return
-        if deployment.status == "cancelled":
+        if not deployment or deployment.status == "cancelled":
             return
 
         package = db.query(SoftwarePackage).filter(SoftwarePackage.id == deployment.package_id).first()
         if not package:
             deployment.status = "failed"
             deployment.completed_at = datetime.now(timezone.utc)
+            for r in deployment.results:
+                if r.status in ("queued", "running"):
+                    r.status = "failed"
+                    r.verification_status = "failed"
+                    r.error_message = "Software package no longer exists"
             db.commit()
             return
 
-        deployment.status = "running"
-        deployment.started_at = datetime.now(timezone.utc)
-        db.commit()
-
         hostnames = target_hostnames or json.loads(deployment.target_hosts)
-        hosts = db.query(InventoryHost).filter(InventoryHost.hostname.in_(hostnames)).all()
+        hosts = (
+            db.query(InventoryHost)
+            .filter(InventoryHost.hostname.in_(hostnames), InventoryHost.is_active.is_(True))
+            .all()
+        )
+        active_names = {h.hostname for h in hosts}
+        if not hosts:
+            deployment.status = "failed"
+            deployment.completed_at = datetime.now(timezone.utc)
+            for r in deployment.results:
+                if r.hostname in hostnames:
+                    r.status = "failed"
+                    r.verification_status = "failed"
+                    r.error_message = "No active inventory hosts found for target"
+            db.commit()
+            return
+
+        # Transition deployment and active target host rows to 'running' before execution.
+        now = datetime.now(timezone.utc)
+        deployment.status = "running"
+        deployment.started_at = now
+        for r in deployment.results:
+            if r.hostname in active_names:
+                r.status = "running"
+                r.verification_status = "pending"
+                r.error_message = None
+            elif r.hostname in hostnames:
+                r.status = "failed"
+                r.verification_status = "failed"
+                r.error_message = "Host is inactive or removed from inventory"
+        db.commit()
 
         playbook_file = (
             _PLAYBOOK_DIR / "windows_deploy.yml"
@@ -79,12 +165,16 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
             else _PLAYBOOK_DIR / "linux_deploy.yml"
         )
 
-        pkg_filename = Path(package.repository_path).name if package.repository_path else f"{package.name}.{package.package_type}"
+        pkg_filename = (
+            Path(package.repository_path).name
+            if package.repository_path
+            else f"{package.name}.{package.package_type}"
+        )
         repo_base = settings.SOFTWARE_REPO_URL.rstrip("/")
         package_url = f"{repo_base}/{package.id}/{pkg_filename}" if package.repository_path else ""
 
         extravars = {
-            "target_hosts": ",".join(hostnames),
+            "target_hosts": ",".join(sorted(active_names)),
             "package_name": package.name,
             "package_version": package.version,
             "package_type": package.package_type,
@@ -118,26 +208,28 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
             return
 
         stdout_text = redact_secrets(runner.stdout.read() if runner.stdout else "")
-        overall_ok = runner.rc == 0
+        per_host = parse_runner_host_results(runner, sorted(active_names))
 
         for r in deployment.results:
-            if r.hostname not in hostnames:
+            if r.hostname not in active_names:
                 continue
-            if overall_ok:
-                r.status = "success"
-                r.verification_status = "verified"
-                r.output = stdout_text
-                r.error_message = None
-            else:
-                r.status = "failed"
-                r.verification_status = "failed"
-                r.output = stdout_text
-                r.error_message = f"Ansible runner exited with code {runner.rc}"
+            status, ver_status, err_msg = _evaluate_host_deployment_outcome(
+                deployment.target_os, per_host[r.hostname], runner.rc
+            )
+            r.status = status
+            r.verification_status = ver_status
+            r.output = stdout_text
+            r.error_message = err_msg
 
-        all_results = db.query(SoftwareDeploymentResult).filter(
-            SoftwareDeploymentResult.deployment_id == deployment_id
-        ).all()
-        if all(res.status == "success" and res.verification_status == "verified" for res in all_results):
+        all_results = (
+            db.query(SoftwareDeploymentResult)
+            .filter(SoftwareDeploymentResult.deployment_id == deployment_id)
+            .all()
+        )
+        if all_results and all(
+            res.status == "success" and res.verification_status == "verified"
+            for res in all_results
+        ):
             deployment.status = "success"
         else:
             deployment.status = "failed"
@@ -145,6 +237,7 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
         deployment.completed_at = datetime.now(timezone.utc)
         db.commit()
     except Exception as exc:
+        db.rollback()
         deployment = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
         if deployment:
             deployment.status = "failed"

@@ -170,10 +170,11 @@ def list_windows_hosts(db: Session = Depends(get_db), _: User = Depends(require_
     hosts = (
         db.query(InventoryHost)
         .filter(
+            InventoryHost.is_active.is_(True),
             or_(
                 InventoryHost.connection_type == "winrm",
                 func.lower(InventoryHost.operating_system).contains("win"),
-            )
+            ),
         )
         .order_by(InventoryHost.hostname.asc())
         .all()

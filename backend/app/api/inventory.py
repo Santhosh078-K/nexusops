@@ -45,7 +45,6 @@ from app.schemas.inventory import (
 from app.services.connectivity import test_host_connectivity
 from app.services.inventory_importer import load_ini_content, parse_ansible_ini, sanitize_vars
 from app.workers.connectivity_worker import enqueue_connectivity_job
-from app.workers.connectivity_worker import enqueue_connectivity_job
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -74,6 +73,7 @@ def _host_to_out(host: InventoryHost) -> HostOut:
         source_inventory=host.source_inventory,
         last_seen=host.last_seen,
         last_checked=host.last_checked,
+        is_active=host.is_active,
         created_at=host.created_at,
     )
 
@@ -83,32 +83,29 @@ def get_inventory_summary(
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
-    total = db.query(func.count(InventoryHost.id)).scalar() or 0
+    active_q = db.query(func.count(InventoryHost.id)).filter(InventoryHost.is_active.is_(True))
+    total = active_q.scalar() or 0
     linux = (
-        db.query(func.count(InventoryHost.id))
-        .filter(
+        active_q.filter(
             or_(
                 InventoryHost.connection_type == "ssh",
                 func.lower(func.coalesce(InventoryHost.operating_system, "")).contains("linux"),
             )
-        )
-        .scalar()
+        ).scalar()
         or 0
     )
     windows = (
-        db.query(func.count(InventoryHost.id))
-        .filter(
+        active_q.filter(
             or_(
                 InventoryHost.connection_type == "winrm",
                 func.lower(func.coalesce(InventoryHost.operating_system, "")).contains("win"),
             )
-        )
-        .scalar()
+        ).scalar()
         or 0
     )
-    online = db.query(func.count(InventoryHost.id)).filter(InventoryHost.status == "online").scalar() or 0
-    offline = db.query(func.count(InventoryHost.id)).filter(InventoryHost.status == "offline").scalar() or 0
-    unknown = db.query(func.count(InventoryHost.id)).filter(InventoryHost.status == "unknown").scalar() or 0
+    online = active_q.filter(InventoryHost.status == "online").scalar() or 0
+    offline = active_q.filter(InventoryHost.status == "offline").scalar() or 0
+    unknown = active_q.filter(InventoryHost.status == "unknown").scalar() or 0
 
     return InventorySummaryResponse(
         total_hosts=total,
@@ -128,6 +125,7 @@ def list_groups(
     groups = db.query(InventoryGroup).order_by(InventoryGroup.name.asc()).all()
     counts = dict(
         db.query(InventoryHost.inventory_group_id, func.count(InventoryHost.id))
+        .filter(InventoryHost.is_active.is_(True))
         .group_by(InventoryHost.inventory_group_id)
         .all()
     )
@@ -150,6 +148,7 @@ def list_hosts(
     os: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     connection_type: Optional[str] = Query(default=None),
+    include_inactive: bool = Query(default=False),
     sort_by: str = Query(default="hostname"),
     sort_dir: str = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -158,6 +157,8 @@ def list_hosts(
     _: User = Depends(require_viewer),
 ):
     query = db.query(InventoryHost).options(joinedload(InventoryHost.group))
+    if not include_inactive:
+        query = query.filter(InventoryHost.is_active.is_(True))
 
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -217,7 +218,7 @@ def get_host_detail(
     host = (
         db.query(InventoryHost)
         .options(joinedload(InventoryHost.group))
-        .filter(InventoryHost.id == host_id)
+        .filter(InventoryHost.id == host_id, InventoryHost.is_active.is_(True))
         .first()
     )
     if not host:
@@ -290,7 +291,7 @@ def run_connectivity_test(
     host = (
         db.query(InventoryHost)
         .options(joinedload(InventoryHost.group))
-        .filter(InventoryHost.id == host_id)
+        .filter(InventoryHost.id == host_id, InventoryHost.is_active.is_(True))
         .first()
     )
     if not host:
@@ -758,7 +759,14 @@ def update_group(
     db.add(AuditLog(user_id=current_user.id, action="GROUP_UPDATE", target=grp.name, details="Updated inventory group"))
     db.commit()
     db.refresh(grp)
-    count = db.query(InventoryHost).filter(InventoryHost.inventory_group_id == grp.id).count()
+    count = (
+        db.query(InventoryHost)
+        .filter(
+            InventoryHost.inventory_group_id == grp.id,
+            InventoryHost.is_active.is_(True),
+        )
+        .count()
+    )
     return GroupOut(id=grp.id, name=grp.name, description=grp.description, operating_system=grp.operating_system, host_count=count)
 
 

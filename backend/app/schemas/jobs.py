@@ -36,10 +36,12 @@ class ScheduleCreate(BaseModel):
 
 class ScheduleUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    schedule_type: Optional[str] = Field(default=None, pattern="^(once|daily|weekly|monthly|cron)$")
     schedule_expression: Optional[str] = Field(default=None, min_length=1, max_length=128)
     timezone: Optional[str] = None
     target_group: Optional[str] = None
     target_hosts: Optional[str] = None
+    extra_vars: Optional[str] = None
     enabled: Optional[bool] = None
     start_at: Optional[datetime] = None
     end_at: Optional[datetime] = None
@@ -55,6 +57,7 @@ class ScheduleOut(BaseModel):
     timezone: str
     target_group: Optional[str] = None
     target_hosts: Optional[str] = None
+    extra_vars: Optional[str] = None
     enabled: bool
     start_at: Optional[datetime] = None
     end_at: Optional[datetime] = None

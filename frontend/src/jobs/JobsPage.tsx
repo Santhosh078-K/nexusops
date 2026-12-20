@@ -119,6 +119,10 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
   }, [statusFilter]);
 
   useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
     loadAll();
   }, [loadAll]);
 
@@ -242,8 +246,13 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
                       {canOperate && (j.status === "queued" || j.status === "running") && (
                         <button
                           onClick={async () => {
-                            await apiFetch(`/api/jobs/${j.id}/cancel`, { method: "POST" });
-                            await loadAll();
+                            try {
+                              setError(null);
+                              await apiFetch(`/api/jobs/${j.id}/cancel`, { method: "POST" });
+                              await loadAll();
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : "Failed to cancel job");
+                            }
                           }}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-600/20 text-rose-300 text-[11px]"
                         >
@@ -253,11 +262,16 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
                       {canOperate && (j.status === "failed" || j.status === "cancelled") && (
                         <button
                           onClick={async () => {
-                            await apiFetch(`/api/jobs/${j.id}/retry`, {
-                              method: "POST",
-                              body: JSON.stringify({ failed_hosts_only: true }),
-                            });
-                            await loadAll();
+                            try {
+                              setError(null);
+                              await apiFetch(`/api/jobs/${j.id}/retry`, {
+                                method: "POST",
+                                body: JSON.stringify({ failed_hosts_only: true }),
+                              });
+                              await loadAll();
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : "Failed to retry job");
+                            }
                           }}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-600/20 text-amber-300 text-[11px]"
                         >
@@ -294,8 +308,13 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
                     {canOperate && (
                       <button
                         onClick={async () => {
-                          await apiFetch(`/api/schedules/${s.id}/toggle`, { method: "POST" });
-                          await loadAll();
+                          try {
+                            setError(null);
+                            await apiFetch(`/api/schedules/${s.id}/toggle`, { method: "POST" });
+                            await loadAll();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Failed to toggle schedule");
+                          }
                         }}
                         className="px-2 py-1 rounded bg-slate-800 text-slate-200 text-[11px]"
                       >
@@ -319,11 +338,16 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
                 onClick={async () => {
                   const name = window.prompt("Maintenance Window Name:");
                   if (name) {
-                    await apiFetch("/api/maintenance-windows", {
-                      method: "POST",
-                      body: JSON.stringify({ name, start_hour_utc: 0, end_hour_utc: 6, days_of_week: "0,1,2,3,4,5,6", is_active: true }),
-                    });
-                    await loadAll();
+                    try {
+                      setError(null);
+                      await apiFetch("/api/maintenance-windows", {
+                        method: "POST",
+                        body: JSON.stringify({ name, start_hour_utc: 0, end_hour_utc: 6, days_of_week: "0,1,2,3,4,5,6", is_active: true }),
+                      });
+                      await loadAll();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to create maintenance window");
+                    }
                   }
                 }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs"
@@ -343,8 +367,13 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
               {isAdmin && (
                 <button
                   onClick={async () => {
-                    await apiFetch(`/api/maintenance-windows/${w.id}`, { method: "DELETE" });
-                    await loadAll();
+                    try {
+                      setError(null);
+                      await apiFetch(`/api/maintenance-windows/${w.id}`, { method: "DELETE" });
+                      await loadAll();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to delete maintenance window");
+                    }
                   }}
                   className="p-1.5 rounded bg-slate-800 text-rose-400"
                 >

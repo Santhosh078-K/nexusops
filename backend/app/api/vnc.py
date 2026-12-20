@@ -320,7 +320,12 @@ async def get_vnc_gateway_health(_: User = Depends(require_admin)):
 @router.get("/hosts")
 def list_vnc_candidate_hosts(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """List inventory hosts as optional VNC targets without assuming VNC is installed."""
-    hosts = db.query(InventoryHost).order_by(InventoryHost.hostname.asc()).all()
+    hosts = (
+        db.query(InventoryHost)
+        .filter(InventoryHost.is_active.is_(True))
+        .order_by(InventoryHost.hostname.asc())
+        .all()
+    )
     return [
         {
             "id": h.id,

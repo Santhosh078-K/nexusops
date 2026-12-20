@@ -13,28 +13,37 @@
         state: directory
         mode: "0750"
 
-    - name: Download DEB package from internal repository with SHA-256 verification
-      ansible.builtin.get_url:
-        url: "{{ package_url }}"
-        dest: "{{ temp_dir }}/{{ package_filename }}"
-        checksum: "sha256:{{ expected_sha256 }}"
-        timeout: "{{ download_timeout }}"
-        mode: "0644"
-      when: package_url is defined and package_url | length > 0
+    - name: Deploy and verify Linux DEB package
+      block:
+        - name: Download DEB package from internal repository with SHA-256 verification
+          ansible.builtin.get_url:
+            url: "{{ package_url }}"
+            dest: "{{ temp_dir }}/{{ package_filename }}"
+            checksum: "sha256:{{ expected_sha256 }}"
+            timeout: "{{ download_timeout }}"
+            mode: "0644"
+          when: package_url is defined and package_url | length > 0
 
-    - name: Install or upgrade DEB package
-      ansible.builtin.apt:
-        deb: "{{ temp_dir }}/{{ package_filename }}"
-        state: present
-      when: package_type == 'deb'
+        - name: Install or upgrade DEB package
+          ansible.builtin.apt:
+            deb: "{{ temp_dir }}/{{ package_filename }}"
+            state: present
+          when: package_type == 'deb'
 
-    - name: Verify package installation via dpkg-query
-      ansible.builtin.command:
-        cmd: "dpkg-query -W -f='${Status} ${Version}\n' {{ package_name }}"
-      register: dpkg_verify
-      changed_when: false
+        - name: Verify package installation via dpkg-query
+          ansible.builtin.command:
+            cmd: "dpkg-query -W -f='${Status} ${Version}\n' {{ package_name }}"
+          register: dpkg_verify
+          changed_when: false
 
-    - name: Clean up temporary DEB file
-      ansible.builtin.file:
-        path: "{{ temp_dir }}/{{ package_filename }}"
-        state: absent
+        - name: Assert DEB package is installed
+          ansible.builtin.assert:
+            that:
+              - "'install ok installed' in (dpkg_verify.stdout | default(''))"
+            fail_msg: "Package '{{ package_name }}' is not in 'install ok installed' state: {{ dpkg_verify.stdout | default('') }}"
+            success_msg: "Verified '{{ package_name }}': {{ dpkg_verify.stdout | default('') }}"
+      always:
+        - name: Clean up temporary DEB file
+          ansible.builtin.file:
+            path: "{{ temp_dir }}/{{ package_filename }}"
+            state: absent

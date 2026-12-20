@@ -723,10 +723,24 @@ def cancel_playbook_job(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
     if current_user.role != "administrator" and job.started_by != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to cancel this job")
-    if job.status in {"completed", "failed", "cancelled"}:
+    updated = (
+        db.query(Job)
+        .filter(Job.id == job_id, Job.status.in_(["queued", "running"]))
+        .update(
+            {
+                "status": "cancelled",
+                "cancel_requested": True,
+                "completed_at": datetime.now(timezone.utc),
+                "locked_by": None,
+                "locked_at": None,
+            },
+            synchronize_session=False,
+        )
+    )
+    if updated == 0:
+        db.refresh(job)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Job is already {job.status}")
-    job.status = "cancelled"
-    job.completed_at = datetime.now(timezone.utc)
-    db.commit()
     request_job_cancellation(job.id)
+    db.commit()
+    db.refresh(job)
     return {"job_id": job.id, "status": job.status}

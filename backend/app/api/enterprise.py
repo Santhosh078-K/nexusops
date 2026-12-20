@@ -301,10 +301,11 @@ def list_audit_logs(
 
 @router.get("/api/compliance/summary")
 def get_compliance_summary(db: Session = Depends(get_db), _: User = Depends(require_viewer)):
-    total_hosts = db.query(InventoryHost).count()
-    online_hosts = db.query(InventoryHost).filter(InventoryHost.status == "online").count()
-    ssh_hosts = db.query(InventoryHost).filter(InventoryHost.connection_type == "ssh").count()
-    winrm_hosts = db.query(InventoryHost).filter(InventoryHost.connection_type == "winrm").count()
+    active_hosts = db.query(InventoryHost).filter(InventoryHost.is_active.is_(True))
+    total_hosts = active_hosts.count()
+    online_hosts = active_hosts.filter(InventoryHost.status == "online").count()
+    ssh_hosts = active_hosts.filter(InventoryHost.connection_type == "ssh").count()
+    winrm_hosts = active_hosts.filter(InventoryHost.connection_type == "winrm").count()
     verified_pkgs = db.query(SoftwarePackage).filter(SoftwarePackage.sha256_checksum.isnot(None)).count()
 
     return {

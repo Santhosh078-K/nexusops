@@ -7,6 +7,7 @@ export function UsersPage() {
   const [roles, setRoles] = useState<any[]>([]);
   const [approvals, setApprovals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const apiFetch = async (url: string, opts: RequestInit = {}) => {
     const token = getToken();
@@ -21,11 +22,14 @@ export function UsersPage() {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
       throw new Error(err.detail || "Request failed");
     }
-    return res.json();
+    if (res.status === 204 || res.status === 205) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
   };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [u, r, a] = await Promise.all([
         apiFetch("/api/users"),
@@ -35,6 +39,8 @@ export function UsersPage() {
       setUsers(u);
       setRoles(r);
       setApprovals(a);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load users and roles");
     } finally {
       setLoading(false);
     }
@@ -65,6 +71,12 @@ export function UsersPage() {
           <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
         </button>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+          {error}
+        </div>
+      )}
 
       <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 overflow-x-auto">
         <h3 className="text-xs font-semibold text-white mb-3">User Accounts ({users.length})</h3>
@@ -104,11 +116,16 @@ export function UsersPage() {
               onClick={async () => {
                 const name = window.prompt("Custom Role Name:");
                 if (name) {
-                  await apiFetch("/api/roles", {
-                    method: "POST",
-                    body: JSON.stringify({ name, permissions: ["inventory:read", "reports:read"] }),
-                  });
-                  await loadAll();
+                  try {
+                    setError(null);
+                    await apiFetch("/api/roles", {
+                      method: "POST",
+                      body: JSON.stringify({ name, permissions: ["inventory:read", "reports:read"] }),
+                    });
+                    await loadAll();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Failed to create role");
+                  }
                 }
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 text-white text-[11px]"
@@ -136,11 +153,16 @@ export function UsersPage() {
                 <div className="flex gap-1.5">
                   <button
                     onClick={async () => {
-                      await apiFetch(`/api/approvals/${a.id}/decide`, {
-                        method: "POST",
-                        body: JSON.stringify({ decision: "approved" }),
-                      });
-                      await loadAll();
+                      try {
+                        setError(null);
+                        await apiFetch(`/api/approvals/${a.id}/decide`, {
+                          method: "POST",
+                          body: JSON.stringify({ decision: "approved" }),
+                        });
+                        await loadAll();
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed to approve request");
+                      }
                     }}
                     className="p-1 rounded bg-emerald-600/20 text-emerald-400"
                     title="Approve"
@@ -149,11 +171,16 @@ export function UsersPage() {
                   </button>
                   <button
                     onClick={async () => {
-                      await apiFetch(`/api/approvals/${a.id}/decide`, {
-                        method: "POST",
-                        body: JSON.stringify({ decision: "rejected" }),
-                      });
-                      await loadAll();
+                      try {
+                        setError(null);
+                        await apiFetch(`/api/approvals/${a.id}/decide`, {
+                          method: "POST",
+                          body: JSON.stringify({ decision: "rejected" }),
+                        });
+                        await loadAll();
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed to reject request");
+                      }
                     }}
                     className="p-1 rounded bg-rose-600/20 text-rose-400"
                     title="Reject"

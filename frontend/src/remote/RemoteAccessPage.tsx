@@ -87,26 +87,47 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
     setRefreshing(true);
     try {
       setLoadError(null);
-      const [lh, sp, wh, rp, vh, vp, rh, rs] = await Promise.all([
-        remoteApiFetch<LinuxHost[]>("/api/terminal/hosts"),
-        remoteApiFetch<SshProfile[]>("/api/terminal/profiles"),
-        remoteApiFetch<WindowsHost[]>("/api/rdp/hosts"),
-        remoteApiFetch<RdpProfile[]>("/api/rdp/profiles"),
-        remoteApiFetch<VncCandidateHost[]>("/api/vnc/hosts"),
-        remoteApiFetch<VncProfile[]>("/api/vnc/profiles"),
-        remoteApiFetch<RemoteAccessHealth>("/api/terminal/health"),
-        remoteApiFetch<RdpGatewayStatus>("/api/rdp/status"),
-      ]);
-      setLinuxHosts(lh);
-      setSshProfiles(sp);
-      setWindowsHosts(wh);
-      setRdpProfiles(rp);
-      setVncHosts(vh);
-      setVncProfiles(vp);
-      setRemoteHealth(rh);
-      setRdpStatus(rs);
-    } catch (err: any) {
-      setLoadError(err.message);
+      const [lhRes, spRes, whRes, rpRes, vhRes, vpRes, rhRes, rsRes] =
+        await Promise.allSettled([
+          remoteApiFetch<LinuxHost[]>("/api/terminal/hosts"),
+          remoteApiFetch<SshProfile[]>("/api/terminal/profiles"),
+          remoteApiFetch<WindowsHost[]>("/api/rdp/hosts"),
+          remoteApiFetch<RdpProfile[]>("/api/rdp/profiles"),
+          remoteApiFetch<VncCandidateHost[]>("/api/vnc/hosts"),
+          remoteApiFetch<VncProfile[]>("/api/vnc/profiles"),
+          remoteApiFetch<RemoteAccessHealth>("/api/terminal/health"),
+          remoteApiFetch<RdpGatewayStatus>("/api/rdp/status"),
+        ]);
+
+      const errors: string[] = [];
+      const record = <T,>(
+        result: PromiseSettledResult<T>,
+        label: string,
+        setter: (value: T) => void
+      ) => {
+        if (result.status === "fulfilled") {
+          setter(result.value);
+        } else {
+          const msg =
+            result.reason instanceof Error
+              ? result.reason.message
+              : "Request failed";
+          errors.push(`${label}: ${msg}`);
+        }
+      };
+
+      record(lhRes, "SSH hosts", setLinuxHosts);
+      record(spRes, "SSH profiles", setSshProfiles);
+      record(rhRes, "SSH health", setRemoteHealth);
+      record(whRes, "RDP hosts", setWindowsHosts);
+      record(rpRes, "RDP profiles", setRdpProfiles);
+      record(rsRes, "RDP status", setRdpStatus);
+      record(vhRes, "VNC hosts", setVncHosts);
+      record(vpRes, "VNC profiles", setVncProfiles);
+
+      if (errors.length > 0) {
+        setLoadError(errors.join(" | "));
+      }
     } finally {
       setRefreshing(false);
     }

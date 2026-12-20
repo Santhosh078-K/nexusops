@@ -125,8 +125,11 @@ def test_compatibility_and_mocked_deployment(client: TestClient):
                 operating_system="Windows 11",
                 connection_type="winrm",
                 status="online",
+                is_active=True,
             )
             db.add(win_host)
+        else:
+            win_host.is_active = True
         lin_host = db.query(InventoryHost).filter(InventoryHost.hostname == "lin-test-01").first()
         if not lin_host:
             lin_host = InventoryHost(
@@ -135,8 +138,13 @@ def test_compatibility_and_mocked_deployment(client: TestClient):
                 operating_system="Ubuntu 24.04",
                 connection_type="ssh",
                 status="online",
+                is_active=True,
             )
             db.add(lin_host)
+        else:
+            lin_host.is_active = True
+        from app.models.models import SoftwarePackage
+        db.query(SoftwarePackage).filter(SoftwarePackage.name == "app-exe-test").delete()
         db.commit()
         db.refresh(win_host)
         db.refresh(lin_host)

@@ -118,7 +118,30 @@ def test_zabbix_connection_sync_problems_and_remediation(client: TestClient):
     )
     assert unconfirmed.status_code == 400
 
-    with patch("app.api.zabbix.enqueue_playbook_job") as mock_enq:
+    from app.models.models import InventoryHost
+
+    db = SessionLocal()
+    try:
+        kh = db.query(InventoryHost).filter(InventoryHost.hostname == "kali-test").first()
+        if not kh:
+            db.add(
+                InventoryHost(
+                    hostname="kali-test",
+                    ip_address="192.168.56.10",
+                    operating_system="Linux",
+                    connection_type="ssh",
+                    status="online",
+                    is_active=True,
+                )
+            )
+            db.commit()
+        elif not kh.is_active:
+            kh.is_active = True
+            db.commit()
+    finally:
+        db.close()
+
+    with patch("app.api.zabbix.dispatch_existing_playbook_job") as mock_enq:
         rem = client.post(
             f"/api/zabbix/problems/{prob_id}/remediate",
             headers=headers,

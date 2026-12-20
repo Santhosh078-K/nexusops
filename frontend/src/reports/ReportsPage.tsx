@@ -56,8 +56,8 @@ export function ReportsPage() {
     const qs = new URLSearchParams();
     if (statusFilter) qs.set("status", statusFilter);
     if (hostFilter) qs.set("host", hostFilter);
-    if (startDate) qs.set("start_date", new Date(startDate).toISOString());
-    if (endDate) qs.set("end_date", new Date(endDate).toISOString());
+    if (startDate) qs.set("start_date", new Date(`${startDate}T00:00:00`).toISOString());
+    if (endDate) qs.set("end_date", new Date(`${endDate}T23:59:59.999`).toISOString());
     return qs.toString() ? `?${qs.toString()}` : "";
   }, [statusFilter, hostFilter, startDate, endDate]);
 

@@ -223,7 +223,7 @@ def preview_deployment(
             detail=f"Package '{pkg.name}' is for {pkg.operating_system}, not {payload.target_os}",
         )
 
-    hosts_q = db.query(InventoryHost)
+    hosts_q = db.query(InventoryHost).filter(InventoryHost.is_active.is_(True))
     if payload.host_ids and payload.group_ids:
         hosts = hosts_q.filter(
             (InventoryHost.id.in_(payload.host_ids))
@@ -281,7 +281,11 @@ def create_deployment(
             detail="EXE packages require administrator-approved silent installation arguments",
         )
 
-    hosts = db.query(InventoryHost).filter(InventoryHost.id.in_(payload.host_ids)).all()
+    hosts = (
+        db.query(InventoryHost)
+        .filter(InventoryHost.id.in_(payload.host_ids), InventoryHost.is_active.is_(True))
+        .all()
+    )
     if not hosts:
         raise HTTPException(status_code=400, detail="No valid target hosts selected")
 
@@ -362,8 +366,15 @@ def retry_failed_hosts(
     dep = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
     if not dep:
         raise HTTPException(status_code=404, detail="Deployment not found")
+    if user.role == "operator" and dep.started_by != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to retry this deployment")
+    if dep.status not in {"failed", "cancelled"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot retry deployment in '{dep.status}' state",
+        )
 
-    failed_hosts = [r.hostname for r in dep.results if r.status == "failed"]
+    failed_hosts = [r.hostname for r in dep.results if r.status in {"failed", "unreachable", "cancelled"}]
     if not failed_hosts:
         raise HTTPException(status_code=400, detail="No failed hosts to retry")
 
@@ -397,6 +408,8 @@ def cancel_deployment(
     dep = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
     if not dep:
         raise HTTPException(status_code=404, detail="Deployment not found")
+    if user.role == "operator" and dep.started_by != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to cancel this deployment")
     if dep.status not in {"queued", "running"}:
         raise HTTPException(status_code=400, detail=f"Cannot cancel deployment in '{dep.status}' state")
 
@@ -561,17 +574,30 @@ def check_for_updates(
     db: Session = Depends(get_db),
     user: User = Depends(require_operator),
 ):
-    hosts_q = db.query(InventoryHost)
-    if payload.host_ids:
+    has_filter = bool(payload.host_ids or payload.group_ids)
+    hosts_q = db.query(InventoryHost).filter(InventoryHost.is_active.is_(True))
+    if payload.host_ids and payload.group_ids:
+        hosts_q = hosts_q.filter(
+            (InventoryHost.id.in_(payload.host_ids))
+            | (InventoryHost.inventory_group_id.in_(payload.group_ids))
+        )
+    elif payload.host_ids:
         hosts_q = hosts_q.filter(InventoryHost.id.in_(payload.host_ids))
     elif payload.group_ids:
         hosts_q = hosts_q.filter(InventoryHost.inventory_group_id.in_(payload.group_ids))
     hosts = hosts_q.all()
 
     packages = {p.name: p for p in db.query(SoftwarePackage).filter(SoftwarePackage.is_active.is_(True)).all()}
-    apps = db.query(InstalledApplication).filter(
-        InstalledApplication.host_id.in_([h.id for h in hosts])
-    ).all() if hosts else db.query(InstalledApplication).all()
+    if has_filter:
+        apps = (
+            db.query(InstalledApplication)
+            .filter(InstalledApplication.host_id.in_([h.id for h in hosts]))
+            .all()
+            if hosts
+            else []
+        )
+    else:
+        apps = db.query(InstalledApplication).all()
 
     now = datetime.now(timezone.utc)
     for app in apps:
@@ -604,9 +630,19 @@ def upgrade_application(
     pkg = db.query(SoftwarePackage).filter(SoftwarePackage.id == payload.package_id).first()
     if not pkg or not pkg.is_active:
         raise HTTPException(status_code=404, detail="Approved software package not found")
+    if pkg.package_type == "exe" and (not pkg.silent_args or not pkg.args_approved):
+        raise HTTPException(
+            status_code=400,
+            detail="EXE packages require administrator-approved silent installation arguments",
+        )
 
-    hosts_q = db.query(InventoryHost)
-    if payload.host_ids:
+    hosts_q = db.query(InventoryHost).filter(InventoryHost.is_active.is_(True))
+    if payload.host_ids and payload.group_ids:
+        hosts_q = hosts_q.filter(
+            (InventoryHost.id.in_(payload.host_ids))
+            | (InventoryHost.inventory_group_id.in_(payload.group_ids))
+        )
+    elif payload.host_ids:
         hosts_q = hosts_q.filter(InventoryHost.id.in_(payload.host_ids))
     elif payload.group_ids:
         hosts_q = hosts_q.filter(InventoryHost.inventory_group_id.in_(payload.group_ids))

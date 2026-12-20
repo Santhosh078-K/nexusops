@@ -280,10 +280,14 @@ export async function remoteApiFetch<T = any>(
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || "Request failed");
   }
-  if (res.status === 204) {
+  if (res.status === 204 || res.status === 205 || res.headers.get("content-length") === "0") {
     return null as T;
   }
-  return res.json();
+  const text = await res.text();
+  if (!text) {
+    return null as T;
+  }
+  return JSON.parse(text) as T;
 }
 
 export function formatBytes(bytes: number): string {

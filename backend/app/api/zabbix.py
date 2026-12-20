@@ -19,7 +19,7 @@ from app.models.models import (
 )
 from app.services.enterprise_service import decrypt_secret, encrypt_secret
 from app.services.zabbix_service import recommend_playbooks_for_problem, zabbix_rpc_call
-from app.workers.playbook_worker import enqueue_playbook_job
+from app.workers.playbook_worker import dispatch_existing_playbook_job, resolve_target_hosts
 
 router = APIRouter(prefix="/api/zabbix", tags=["Zabbix Monitoring"])
 
@@ -353,11 +353,20 @@ def remediate_problem(
     if not pb:
         raise HTTPException(status_code=404, detail="Approved playbook not found")
 
+    hosts = resolve_target_hosts(db, target_hosts_str=prob.hostname)
+    if not hosts:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Target host '{prob.hostname}' is not an active inventory host.",
+        )
+
     job = Job(
         job_name=f"Zabbix Remediation: {prob.problem_name[:80]}",
         playbook_id=pb.id,
         status="queued",
         target_hosts=prob.hostname,
+        check_mode=False,
+        forks=5,
         started_by=user.id,
     )
     db.add(job)
@@ -365,5 +374,15 @@ def remediate_problem(
     prob.remediation_job_id = job.id
     _audit(db, user.id, "ZABBIX_REMEDIATION_EXECUTED", prob.event_id, f"playbook={pb.name}, job_id={job.id}")
     db.commit()
-    enqueue_playbook_job(job.id)
+    db.refresh(job)
+    dispatch_existing_playbook_job(
+        db=db,
+        job=job,
+        playbook=pb,
+        hosts=hosts,
+        user=user,
+        check_mode=False,
+        forks=5,
+        extra_vars={},
+    )
     return {"problem_id": prob.id, "job_id": job.id, "status": job.status}

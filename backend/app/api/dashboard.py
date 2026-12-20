@@ -14,24 +14,17 @@ def get_dashboard_stats(
     db: Session = Depends(get_db),
     _: User = Depends(require_viewer),
 ):
-    total_hosts = db.query(InventoryHost).count()
-    online_hosts = db.query(InventoryHost).filter(InventoryHost.status == "online").count()
-    offline_hosts = db.query(InventoryHost).filter(InventoryHost.status == "offline").count()
-    unknown_hosts = db.query(InventoryHost).filter(InventoryHost.status == "unknown").count()
+    active_hosts = db.query(InventoryHost).filter(InventoryHost.is_active.is_(True))
+    total_hosts = active_hosts.count()
+    online_hosts = active_hosts.filter(InventoryHost.status == "online").count()
+    offline_hosts = active_hosts.filter(InventoryHost.status == "offline").count()
+    unknown_hosts = active_hosts.filter(InventoryHost.status == "unknown").count()
 
-    windows_hosts = (
-        db.query(InventoryHost)
-        .filter(InventoryHost.connection_type == "winrm")
-        .count()
-    )
-    linux_hosts = (
-        db.query(InventoryHost)
-        .filter(InventoryHost.connection_type == "ssh")
-        .count()
-    )
+    windows_hosts = active_hosts.filter(InventoryHost.connection_type == "winrm").count()
+    linux_hosts = active_hosts.filter(InventoryHost.connection_type == "ssh").count()
 
     active_jobs = db.query(Job).filter(Job.status.in_(["queued", "running"])).count()
-    successful_jobs = db.query(Job).filter(Job.status == "completed").count()
+    successful_jobs = db.query(Job).filter(Job.status.in_(["completed", "success"])).count()
     failed_jobs = db.query(Job).filter(Job.status == "failed").count()
     total_playbooks = db.query(Playbook).count()
 

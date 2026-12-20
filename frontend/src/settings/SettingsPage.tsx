@@ -6,6 +6,7 @@ export function SettingsPage() {
   const [secrets, setSecrets] = useState<any[]>([]);
   const [backups, setBackups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const apiFetch = async (url: string, opts: RequestInit = {}) => {
     const token = getToken();
@@ -16,16 +17,24 @@ export function SettingsPage() {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     });
-    if (!res.ok) throw new Error("Request failed");
-    return res.json();
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail || "Request failed");
+    }
+    if (res.status === 204 || res.status === 205) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
   };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [s, b] = await Promise.all([apiFetch("/api/secrets"), apiFetch("/api/backups")]);
       setSecrets(s);
       setBackups(b);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load settings");
     } finally {
       setLoading(false);
     }
@@ -57,6 +66,12 @@ export function SettingsPage() {
         </button>
       </div>
 
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+          {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3">
           <div className="flex justify-between items-center">
@@ -68,11 +83,16 @@ export function SettingsPage() {
                 const name = window.prompt("Secret Name:");
                 const value = window.prompt("Secret Value (stored encrypted):");
                 if (name && value) {
-                  await apiFetch("/api/secrets", {
-                    method: "POST",
-                    body: JSON.stringify({ name, secret_type: "api_token", value }),
-                  });
-                  await loadAll();
+                  try {
+                    setError(null);
+                    await apiFetch("/api/secrets", {
+                      method: "POST",
+                      body: JSON.stringify({ name, secret_type: "api_token", value }),
+                    });
+                    await loadAll();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Failed to add secret");
+                  }
                 }
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 text-white text-[11px]"
@@ -95,8 +115,13 @@ export function SettingsPage() {
             </h3>
             <button
               onClick={async () => {
-                await apiFetch("/api/backups", { method: "POST" });
-                await loadAll();
+                try {
+                  setError(null);
+                  await apiFetch("/api/backups", { method: "POST" });
+                  await loadAll();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to create backup");
+                }
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px]"
             >

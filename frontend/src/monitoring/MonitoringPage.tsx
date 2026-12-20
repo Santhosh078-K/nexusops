@@ -98,11 +98,16 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
                 const server_url = window.prompt("Zabbix Server URL (e.g. https://zabbix.company.lan):");
                 const api_token = window.prompt("Zabbix API Token:");
                 if (server_url && api_token) {
-                  await apiFetch("/api/zabbix/config", {
-                    method: "POST",
-                    body: JSON.stringify({ server_url, api_token, verify_tls: true }),
-                  });
-                  await loadAll();
+                  try {
+                    setError(null);
+                    await apiFetch("/api/zabbix/config", {
+                      method: "POST",
+                      body: JSON.stringify({ server_url, api_token, verify_tls: true }),
+                    });
+                    await loadAll();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Failed to save Zabbix config");
+                  }
                 }
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
@@ -185,11 +190,16 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
                   {canOperate && !p.acknowledged && (
                     <button
                       onClick={async () => {
-                        await apiFetch(`/api/zabbix/problems/${p.id}/acknowledge`, {
-                          method: "POST",
-                          body: JSON.stringify({ message: "Acknowledged via NexusOps" }),
-                        });
-                        await loadAll();
+                        try {
+                          setError(null);
+                          await apiFetch(`/api/zabbix/problems/${p.id}/acknowledge`, {
+                            method: "POST",
+                            body: JSON.stringify({ message: "Acknowledged via NexusOps" }),
+                          });
+                          await loadAll();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Failed to acknowledge problem");
+                        }
                       }}
                       className="px-2 py-1 rounded bg-amber-600/20 text-amber-300 text-[11px]"
                     >

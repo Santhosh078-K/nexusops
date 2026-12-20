@@ -93,7 +93,12 @@ def test_rdp_profile_crud_encryption_and_rbac(client: TestClient):
         assert t_res.json()["reachable"] is True
 
     # Connect RDP fails cleanly (503) when Guacamole gateway is not configured
-    c_unconf = client.post(f"/api/rdp/profiles/{pid}/connect", headers=admin_headers)
+    with patch("app.services.guacamole_service.get_settings") as mock_settings:
+        mock_cfg = mock_settings.return_value
+        mock_cfg.GUACAMOLE_URL = ""
+        mock_cfg.GUACAMOLE_PUBLIC_URL = ""
+        mock_cfg.GUACAMOLE_JSON_SECRET_KEY = ""
+        c_unconf = client.post(f"/api/rdp/profiles/{pid}/connect", headers=admin_headers)
     assert c_unconf.status_code == 503
 
     # Connect RDP succeeds with mocked Guacamole token exchange (never placeholder URL)

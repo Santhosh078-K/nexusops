@@ -37,6 +37,7 @@ class HostOut(BaseModel):
     source_inventory: Optional[str] = None
     last_seen: Optional[datetime] = None
     last_checked: Optional[datetime] = None
+    is_active: bool = True
     created_at: datetime
 
 

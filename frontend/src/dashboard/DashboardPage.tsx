@@ -82,9 +82,9 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
 
   const healthData = [
     { name: "Online", value: stats.online_hosts || 0, color: "#10b981" },
-    { name: "Issues", value: stats.offline_hosts || 0, color: "#f59e0b" },
+    { name: "Offline", value: stats.offline_hosts || 0, color: "#f59e0b" },
     {
-      name: "Offline",
+      name: "Unknown",
       value: stats.total_hosts === 0 ? 1 : stats.unknown_hosts,
       color: "#475569",
     },
@@ -297,7 +297,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
                   <span className="h-2 w-2 rounded-full bg-emerald-400" /> Online <strong className="text-white">{stats.online_hosts}</strong>
                 </div>
                 <div className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2 w-2 rounded-full bg-amber-400" /> Issues <strong className="text-white">{stats.offline_hosts}</strong>
+                  <span className="h-2 w-2 rounded-full bg-amber-400" /> Offline <strong className="text-white">{stats.offline_hosts}</strong>
                 </div>
                 <div className="flex items-center gap-2 text-slate-300">
                   <span className="h-2 w-2 rounded-full bg-slate-500" /> Unknown <strong className="text-white">{stats.unknown_hosts}</strong>
@@ -334,7 +334,17 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               {stats.recent_jobs.slice(0, 4).map((job) => (
                 <div key={job.id} className="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/60 last:border-0">
                   <div className="flex items-center gap-2 truncate">
-                    <span className={`h-2 w-2 rounded-full shrink-0 ${job.status === "failed" ? "bg-rose-400" : "bg-emerald-400"}`} />
+                    <span
+                      className={`h-2 w-2 rounded-full shrink-0 ${
+                        job.status === "failed"
+                          ? "bg-rose-400"
+                          : job.status === "completed" || job.status === "success"
+                          ? "bg-emerald-400"
+                          : job.status === "cancelled"
+                          ? "bg-slate-400"
+                          : "bg-amber-400"
+                      }`}
+                    />
                     <span className="text-slate-200 truncate">{job.job_name}</span>
                   </div>
                   <span className="text-[11px] text-slate-400 shrink-0 ml-2">{job.status}</span>

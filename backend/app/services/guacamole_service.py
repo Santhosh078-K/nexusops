@@ -73,7 +73,8 @@ async def revoke_guacamole_token(session_uuid: str) -> bool:
             timeout=min(5, int(settings.GUACAMOLE_TIMEOUT_SECONDS)),
         ) as client:
             resp = await client.delete(f"{guac_url}/api/tokens/{quote(token, safe='')}")
-            return resp.status_code in {200, 204}
+            # 200/204 = revoked now; 404 = already expired or invalidated on Guacamole.
+            return resp.status_code in {200, 204, 404}
     except httpx.HTTPError:
         return False
 
