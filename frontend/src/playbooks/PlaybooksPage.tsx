@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  approvePlaybook,
   createPlaybook,
   deletePlaybook,
   executePlaybook,
@@ -22,6 +23,7 @@ import {
   fetchPlaybookDetail,
   fetchPlaybooks,
   fetchPlaybookSummary,
+  rejectPlaybook,
   syntaxCheckPlaybook,
   updatePlaybook,
   validatePlaybookYaml,
@@ -157,7 +159,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
           category: editCategory,
           os_compatibility: editOs,
           content: editContent,
-          approved: true,
+          approved: false,
         });
         setSelected(created);
         setDirty(false);
@@ -212,6 +214,26 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
       setError(err instanceof Error ? err.message : "Validation failed");
     } finally {
       setValidating(false);
+    }
+  };
+
+  const handleApproval = async (approve: boolean) => {
+    if (!selected) return;
+    setSaving(true);
+    setError(null);
+    try {
+      if (approve) {
+        await approvePlaybook(selected.id);
+      } else {
+        await rejectPlaybook(selected.id);
+      }
+      const refreshed = await fetchPlaybookDetail(selected.id);
+      setSelected(refreshed);
+      await loadList();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update approval status");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -473,13 +495,21 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                   ))}
                 </div>
               </div>
-              <button
-                onClick={() => setExecStep(3)}
-                disabled={selectedHostIds.length === 0 && selectedGroupIds.length === 0}
-                className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
-              >
-                Next: Configure Options
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setExecStep(1)}
+                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={() => setExecStep(3)}
+                  disabled={selectedHostIds.length === 0 && selectedGroupIds.length === 0}
+                  className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
+                >
+                  Next: Configure Options
+                </button>
+              </div>
             </div>
           )}
 
@@ -517,12 +547,20 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                   className="w-full px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-xs font-mono text-white"
                 />
               </div>
-              <button
-                onClick={() => setExecStep(4)}
-                className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium"
-              >
-                Next: Review
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setExecStep(2)}
+                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={() => setExecStep(4)}
+                  className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium"
+                >
+                  Next: Review
+                </button>
+              </div>
             </div>
           )}
 
@@ -531,7 +569,24 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
               <h3 className="text-sm font-semibold text-white">Step 4: Review & Confirm</h3>
               <div className="text-xs text-slate-300 space-y-1">
                 <div>Playbook: {selected.name}</div>
-                <div>Targets: {selectedHostIds.length} host(s), {selectedGroupIds.length} group(s)</div>
+                <div>
+                  Hosts:{" "}
+                  {selectedHostIds.length > 0
+                    ? hosts
+                        .filter((h) => selectedHostIds.includes(h.id))
+                        .map((h) => h.hostname)
+                        .join(", ")
+                    : "None"}
+                </div>
+                <div>
+                  Groups:{" "}
+                  {selectedGroupIds.length > 0
+                    ? groups
+                        .filter((g) => selectedGroupIds.includes(g.id))
+                        .map((g) => g.name)
+                        .join(", ")
+                    : "None"}
+                </div>
                 <div>Check Mode: {checkMode ? "Enabled" : "Disabled"} | Forks: {forks}</div>
               </div>
               <label className="flex items-center gap-2 text-sm text-slate-200">
@@ -542,13 +597,21 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                 />
                 I confirm executing this playbook against the selected targets.
               </label>
-              <button
-                onClick={handleRunExecution}
-                disabled={!confirmExec || executing}
-                className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-sm font-medium disabled:opacity-50"
-              >
-                {executing ? "Executing..." : "Execute Playbook"}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setExecStep(3)}
+                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={handleRunExecution}
+                  disabled={!confirmExec || executing}
+                  className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-sm font-medium disabled:opacity-50"
+                >
+                  {executing ? "Executing..." : "Execute Playbook"}
+                </button>
+              </div>
             </div>
           )}
 
@@ -618,6 +681,18 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
             {isAdmin && (
               <>
                 <button
+                  onClick={() => handleApproval(!selected.approved)}
+                  disabled={saving}
+                  className={`px-3 py-2 rounded-lg text-sm flex items-center gap-1.5 border ${
+                    selected.approved
+                      ? "bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/30 text-amber-300"
+                      : "bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300"
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  {selected.approved ? "Revoke Approval" : "Approve"}
+                </button>
+                <button
                   onClick={() => openEdit(selected)}
                   className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm flex items-center gap-1.5"
                 >
@@ -635,6 +710,12 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
             )}
           </div>
         </div>
+
+        {error && (
+          <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-sm">
+            {error}
+          </div>
+        )}
 
         {valResult && (
           <div
@@ -661,11 +742,28 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
               <span className="text-slate-200">{selected.os_compatibility}</span>
             </div>
             <div className="flex justify-between">
+              <span className="text-slate-400">Approval</span>
+              <span
+                className={`px-2 py-0.5 rounded-full ${
+                  selected.approved
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-amber-500/15 text-amber-300"
+                }`}
+              >
+                {selected.approved ? "Approved" : "Pending"}
+              </span>
+            </div>
+            <div className="flex justify-between">
               <span className="text-slate-400">Validation</span>
               <span className={`px-2 py-0.5 rounded-full ${statusBadge(selected.validation_status)}`}>
                 {selected.validation_status}
               </span>
             </div>
+            {!valResult && selected.validation_message && (
+              <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 whitespace-pre-wrap">
+                {selected.validation_message}
+              </div>
+            )}
           </div>
 
           <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-2 text-xs lg:col-span-2">

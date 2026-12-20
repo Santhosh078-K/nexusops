@@ -1301,6 +1301,11 @@ async def sftp_download(
     except HTTPException:
         raise
     except Exception as exc:
+        if sftp is not None:
+            try:
+                sftp.exit()
+            except Exception:
+                pass
         if conn is not None:
             try:
                 conn.close()
@@ -1547,8 +1552,12 @@ def create_tunnel_profile(
     if db.query(SshTunnelProfile).filter(SshTunnelProfile.name == payload.name).first():
         raise HTTPException(status_code=409, detail="Tunnel profile name already exists")
 
+    data = payload.model_dump()
+    if payload.tunnel_type == "dynamic":
+        data["target_host"] = None
+        data["target_port"] = None
     tp = SshTunnelProfile(
-        **payload.model_dump(),
+        **data,
         status="stopped",
         created_by=admin.id,
     )

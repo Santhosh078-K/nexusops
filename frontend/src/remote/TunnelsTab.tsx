@@ -528,9 +528,15 @@ export function TunnelsTab({
               <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
               <button
                 onClick={async () => {
-                  await remoteApiFetch(`/api/terminal/tunnels/profiles/${deleteTarget.id}`, { method: "DELETE" });
-                  setDeleteTarget(null);
-                  await loadAll();
+                  setNotice(null);
+                  try {
+                    await remoteApiFetch(`/api/terminal/tunnels/profiles/${deleteTarget.id}`, { method: "DELETE" });
+                    setDeleteTarget(null);
+                    await loadAll();
+                  } catch (err: any) {
+                    setNotice({ type: "err", text: err?.message || "Failed to delete tunnel profile" });
+                    setDeleteTarget(null);
+                  }
                 }}
                 className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold"
               >

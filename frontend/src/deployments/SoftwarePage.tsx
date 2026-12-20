@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Download,
   Edit3,
   Eye,
   FileCheck2,
@@ -94,6 +95,8 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
   const [formActive, setFormActive] = useState(true);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [cachingPkgId, setCachingPkgId] = useState<number | null>(null);
 
   // Wizard state
   const [wizStep, setWizStep] = useState(1);
@@ -122,6 +125,9 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
       ]);
       setPackages(pkgs);
       setDeployments(deps);
+      setSelectedJob((prev) =>
+        prev ? deps.find((d) => d.id === prev.id) ?? prev : null
+      );
       setHosts(hRes.items);
       setGroups(gList);
       setSources(srcList);
@@ -217,6 +223,9 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
     }
     try {
       await deleteSoftwarePackage(pkg.id);
+      if (detailPkg?.id === pkg.id) {
+        setDetailPkg(null);
+      }
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete package");
@@ -475,6 +484,34 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                       </button>
                       {isAdmin && (
                         <>
+                          {pkg.source_url && (
+                            <button
+                              disabled={cachingPkgId === pkg.id}
+                              onClick={async () => {
+                                setCachingPkgId(pkg.id);
+                                setError(null);
+                                try {
+                                  await cacheSoftwarePackage(pkg.id);
+                                  await loadAll();
+                                } catch (err) {
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : "Failed to cache package"
+                                  );
+                                } finally {
+                                  setCachingPkgId(null);
+                                }
+                              }}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-sky-400"
+                              title="Cache to Internal Repository"
+                            >
+                              <Download
+                                size={14}
+                                className={cachingPkgId === pkg.id ? "animate-pulse" : ""}
+                              />
+                            </button>
+                          )}
                           <button
                             onClick={() => openEditModal(pkg)}
                             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
@@ -525,8 +562,13 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                     const name = window.prompt("Source Name (e.g. Microsoft Official):");
                     const base_url = window.prompt("Base HTTPS URL (e.g. https://download.microsoft.com):");
                     if (name && base_url) {
-                      await createSoftwareSource({ name, base_url, operating_system: "mixed", approved: true, verify_tls: true });
-                      await loadAll();
+                      setError(null);
+                      try {
+                        await createSoftwareSource({ name, base_url, operating_system: "mixed", approved: true, verify_tls: true });
+                        await loadAll();
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed to add software source");
+                      }
                     }
                   }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
@@ -552,8 +594,13 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                       {isAdmin && (
                         <button
                           onClick={async () => {
-                            await updateSoftwareSource(s.id, { approved: !s.approved });
-                            await loadAll();
+                            setError(null);
+                            try {
+                              await updateSoftwareSource(s.id, { approved: !s.approved });
+                              await loadAll();
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : "Failed to update software source");
+                            }
                           }}
                           className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
                         >
@@ -577,13 +624,23 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
               <h3 className="text-sm font-semibold text-white">Application Update Manager</h3>
               {canDeploy && (
                 <button
+                  disabled={checkingUpdates}
                   onClick={async () => {
-                    const res = await checkForUpdates({});
-                    setUpdates(res);
+                    setCheckingUpdates(true);
+                    setError(null);
+                    try {
+                      const res = await checkForUpdates({});
+                      setUpdates(res);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to check for updates");
+                    } finally {
+                      setCheckingUpdates(false);
+                    }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium"
                 >
-                  <RefreshCw size={13} /> Check for Updates
+                  <RefreshCw size={13} className={checkingUpdates ? "animate-spin" : ""} />{" "}
+                  {checkingUpdates ? "Checking..." : "Check for Updates"}
                 </button>
               )}
             </div>
@@ -625,20 +682,20 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
         </div>
       )}
 
-      {/* TAB 2: GUIDED 8-STEP DEPLOYMENT WIZARD */}
+      {/* TAB 2: GUIDED 6-STEP DEPLOYMENT WIZARD */}
       {activeTab === "wizard" && canDeploy && (
         <div className="p-6 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-6">
           <div className="flex items-center justify-between border-b border-slate-800 pb-4">
             <div>
               <h2 className="text-sm font-bold text-white">
-                Guided Deployment Wizard — Step {wizStep} of 8
+                Guided Deployment Wizard — Step {wizStep} of 6
               </h2>
               <p className="text-xs text-slate-400">
                 Select package, target OS, hosts, verify compatibility, and confirm execution.
               </p>
             </div>
             <div className="flex gap-1">
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
+              {[1, 2, 3, 4, 5, 6].map((s) => (
                 <span
                   key={s}
                   className={`h-2 w-6 rounded-full ${
@@ -871,10 +928,10 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
             </div>
           )}
 
-          {(wizStep === 6 || wizStep === 7) && selectedWizPkg && wizPreview && (
+          {wizStep === 6 && selectedWizPkg && wizPreview && (
             <div className="space-y-4">
               <h3 className="text-xs font-semibold text-slate-200">
-                Step 6 &amp; 7: Deployment Summary &amp; Explicit Confirmation
+                Step 6: Review, Confirm &amp; Submit Deployment
               </h3>
               <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 text-xs space-y-1.5">
                 <div>
@@ -899,10 +956,7 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                 <input
                   type="checkbox"
                   checked={wizConfirmed}
-                  onChange={(e) => {
-                    setWizConfirmed(e.target.checked);
-                    setWizStep(e.target.checked ? 7 : 6);
-                  }}
+                  onChange={(e) => setWizConfirmed(e.target.checked)}
                 />
                 I confirm this software deployment ({wizMode}) on the selected hosts.
               </label>
@@ -920,7 +974,7 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium"
                 >
                   <ShieldCheck size={14} />
-                  {submitting ? "Submitting..." : "Step 8: Submit Deployment Job"}
+                  {submitting ? "Submitting..." : "Submit Deployment Job"}
                 </button>
               </div>
             </div>
@@ -982,24 +1036,46 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                       </div>
                       {canDeploy && (
                         <div className="flex gap-2">
-                          {selectedJob.results.some((r) => r.status === "failed") && (
-                            <button
-                              onClick={async () => {
-                                const updated = await retrySoftwareDeployment(selectedJob.id);
-                                setSelectedJob(updated);
-                                await loadAll();
-                              }}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 text-xs"
-                            >
-                              <RotateCcw size={12} /> Retry Failed
-                            </button>
-                          )}
+                          {selectedJob.results.some((r) =>
+                            ["failed", "unreachable", "cancelled"].includes(r.status)
+                          ) &&
+                            selectedJob.status !== "queued" &&
+                            selectedJob.status !== "running" && (
+                              <button
+                                onClick={async () => {
+                                  setError(null);
+                                  try {
+                                    const updated = await retrySoftwareDeployment(selectedJob.id);
+                                    setSelectedJob(updated);
+                                    await loadAll();
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "Failed to retry deployment"
+                                    );
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600/20 border border-amber-500/30 text-amber-300 text-xs"
+                              >
+                                <RotateCcw size={12} /> Retry Failed
+                              </button>
+                            )}
                           {(selectedJob.status === "queued" || selectedJob.status === "running") && (
                             <button
                               onClick={async () => {
-                                const updated = await cancelSoftwareDeployment(selectedJob.id);
-                                setSelectedJob(updated);
-                                await loadAll();
+                                setError(null);
+                                try {
+                                  const updated = await cancelSoftwareDeployment(selectedJob.id);
+                                  setSelectedJob(updated);
+                                  await loadAll();
+                                } catch (err) {
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : "Failed to cancel deployment"
+                                  );
+                                }
                               }}
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600/20 border border-rose-500/30 text-rose-300 text-xs"
                             >
@@ -1030,6 +1106,14 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                                     ? "bg-emerald-500/20 text-emerald-400"
                                     : r.status === "failed"
                                     ? "bg-rose-500/20 text-rose-400"
+                                    : r.status === "unreachable"
+                                    ? "bg-orange-500/20 text-orange-300"
+                                    : r.status === "running"
+                                    ? "bg-blue-500/20 text-blue-300"
+                                    : r.status === "cancelled"
+                                    ? "bg-amber-500/20 text-amber-300"
+                                    : r.status === "skipped"
+                                    ? "bg-slate-700/70 text-slate-300"
                                     : "bg-slate-800 text-slate-300"
                                 }`}
                               >
@@ -1173,7 +1257,7 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
               )}
             </div>
 
-            <div className="text-xs">
+            <div className="text-xs space-y-2">
               <label className="block text-slate-400 mb-1">Description</label>
               <textarea
                 rows={2}
@@ -1181,6 +1265,14 @@ export function SoftwarePage({ user }: SoftwarePageProps) {
                 onChange={(e) => setFormDesc(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white"
               />
+              <label className="flex items-center gap-2 text-slate-300 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={formActive}
+                  onChange={(e) => setFormActive(e.target.checked)}
+                />
+                Active in software catalogue (available for deployment)
+              </label>
             </div>
 
             <div className="text-xs">

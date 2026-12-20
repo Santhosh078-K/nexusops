@@ -616,8 +616,13 @@ export function WindowsRdpTab({
                           <div className="flex items-center gap-2.5">
                             <button
                               onClick={async () => {
-                                await remoteApiFetch(`/api/rdp/profiles/${p.id}/favorite`, { method: "POST" });
-                                await onRefresh();
+                                setNotice(null);
+                                try {
+                                  await remoteApiFetch(`/api/rdp/profiles/${p.id}/favorite`, { method: "POST" });
+                                  await onRefresh();
+                                } catch (err: any) {
+                                  setNotice({ type: "err", text: err?.message || "Failed to update favourite" });
+                                }
                               }}
                               className={p.is_favorite ? "text-amber-400" : "text-slate-600 hover:text-amber-400"}
                             >
@@ -673,8 +678,13 @@ export function WindowsRdpTab({
                             </button>
                             <button
                               onClick={async () => {
-                                await remoteApiFetch(`/api/rdp/profiles/${p.id}/duplicate`, { method: "POST" });
-                                await onRefresh();
+                                setNotice(null);
+                                try {
+                                  await remoteApiFetch(`/api/rdp/profiles/${p.id}/duplicate`, { method: "POST" });
+                                  await onRefresh();
+                                } catch (err: any) {
+                                  setNotice({ type: "err", text: err?.message || "Failed to duplicate RDP profile" });
+                                }
                               }}
                               title="Duplicate"
                               className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
@@ -840,9 +850,15 @@ export function WindowsRdpTab({
               <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
               <button
                 onClick={async () => {
-                  await remoteApiFetch(`/api/rdp/profiles/${deleteTarget.id}`, { method: "DELETE" });
-                  setDeleteTarget(null);
-                  await onRefresh();
+                  setNotice(null);
+                  try {
+                    await remoteApiFetch(`/api/rdp/profiles/${deleteTarget.id}`, { method: "DELETE" });
+                    setDeleteTarget(null);
+                    await onRefresh();
+                  } catch (err: any) {
+                    setNotice({ type: "err", text: err?.message || "Failed to delete RDP profile" });
+                    setDeleteTarget(null);
+                  }
                 }}
                 className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold"
               >

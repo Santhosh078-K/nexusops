@@ -26,15 +26,26 @@ def validate_host_input(hostname: str, ip_address: str) -> None:
 
 
 def check_duplicate_host(db: Session, hostname: str, ip_address: str) -> None:
-    dup = (
+    dup_name = (
         db.query(InventoryHost)
-        .filter((InventoryHost.hostname == hostname) | (InventoryHost.ip_address == ip_address))
+        .filter(InventoryHost.hostname == hostname)
         .first()
     )
-    if dup:
+    if dup_name:
+        state = " (inactive)" if not dup_name.is_active else ""
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Host '{dup.hostname}' ({dup.ip_address}) already exists in inventory",
+            detail=f"Host '{dup_name.hostname}' ({dup_name.ip_address}){state} already exists in inventory",
+        )
+    dup_ip = (
+        db.query(InventoryHost)
+        .filter(InventoryHost.ip_address == ip_address, InventoryHost.is_active.is_(True))
+        .first()
+    )
+    if dup_ip:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Active host '{dup_ip.hostname}' ({dup_ip.ip_address}) already exists in inventory",
         )
 
 

@@ -361,6 +361,7 @@ export function TerminalSessionsTab({
   const [, setTick] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<TerminalSessionRecord[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const [quickSource, setQuickSource] = useState<string>("");
   const [quickUser, setQuickUser] = useState("ansible");
@@ -414,10 +415,11 @@ export function TerminalSessionsTab({
 
   const loadHistory = useCallback(async () => {
     try {
+      setHistoryError(null);
       const data = await remoteApiFetch<TerminalSessionRecord[]>("/api/terminal/sessions?limit=50");
       setHistory(data);
-    } catch {
-      // ignore transient error
+    } catch (err: any) {
+      setHistoryError(err?.message || "Failed to load session history");
     }
   }, []);
 
@@ -811,6 +813,11 @@ export function TerminalSessionsTab({
               <RefreshCw size={12} /> Refresh
             </button>
           </div>
+          {historyError && (
+            <div className="px-4 py-2 bg-rose-500/10 border-b border-rose-500/30 text-rose-300 text-xs">
+              {historyError}
+            </div>
+          )}
           <div className="overflow-x-auto max-h-60">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800">
@@ -858,10 +865,15 @@ export function TerminalSessionsTab({
                         {(s.status === "active" || s.status === "pending") && (
                           <button
                             onClick={async () => {
-                              await remoteApiFetch(`/api/terminal/sessions/${s.session_uuid}/close`, {
-                                method: "POST",
-                              });
-                              await loadHistory();
+                              try {
+                                setHistoryError(null);
+                                await remoteApiFetch(`/api/terminal/sessions/${s.session_uuid}/close`, {
+                                  method: "POST",
+                                });
+                                await loadHistory();
+                              } catch (err: any) {
+                                setHistoryError(err?.message || "Failed to terminate session");
+                              }
                             }}
                             className="px-2.5 py-1 rounded-md bg-rose-600/80 hover:bg-rose-600 text-white text-xs"
                           >

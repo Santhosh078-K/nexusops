@@ -12,14 +12,25 @@ interface Recommendation {
 export function RecommendationsPage() {
   const [osType, setOsType] = useState("linux");
   const [items, setItems] = useState<Recommendation[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setError(null);
     fetch(`/api/playbooks/recommendations?os_type=${osType}`, {
       headers: { Authorization: `Bearer ${getToken()}` },
     })
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) {
+          const err = await r.json().catch(() => ({ detail: r.statusText }));
+          throw new Error(err.detail || "Failed to load recommendations");
+        }
+        return r.json();
+      })
       .then((data) => setItems(data.recommendations || []))
-      .catch(() => {});
+      .catch((err) => {
+        setItems([]);
+        setError(err instanceof Error ? err.message : "Failed to load recommendations");
+      });
   }, [osType]);
 
   return (
@@ -44,22 +55,34 @@ export function RecommendationsPage() {
         </select>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {items.map((rec, i) => (
-          <div
-            key={i}
-            className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-2"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-white">{rec.title}</h3>
-              <span className="px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-300 text-[11px] uppercase">
-                {rec.os}
-              </span>
+      {error && (
+        <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-sm">
+          {error}
+        </div>
+      )}
+
+      {items.length === 0 && !error ? (
+        <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center text-xs text-slate-400">
+          No recommendations available for {osType}.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {items.map((rec, i) => (
+            <div
+              key={i}
+              className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-2"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-white">{rec.title}</h3>
+                <span className="px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-300 text-[11px] uppercase">
+                  {rec.os}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">{rec.reason}</p>
             </div>
-            <p className="text-xs text-slate-400">{rec.reason}</p>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

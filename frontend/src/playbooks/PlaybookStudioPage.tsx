@@ -17,6 +17,7 @@ export function PlaybookStudioPage() {
   const [osType, setOsType] = useState("linux");
   const [draftName, setDraftName] = useState("");
   const [draftPath, setDraftPath] = useState("audits/generated_playbook.yml");
+  const [draftCategory, setDraftCategory] = useState("audits");
   const [draftContent, setDraftContent] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
@@ -27,9 +28,19 @@ export function PlaybookStudioPage() {
     fetch("/api/playbooks/templates", {
       headers: { Authorization: `Bearer ${getToken()}` },
     })
-      .then((r) => r.json())
-      .then((data) => Array.isArray(data) && setTemplates(data))
-      .catch(() => {});
+      .then(async (r) => {
+        if (!r.ok) {
+          const err = await r.json().catch(() => ({ detail: r.statusText }));
+          throw new Error(err.detail || "Failed to load templates");
+        }
+        return r.json();
+      })
+      .then((data) => {
+        if (Array.isArray(data)) setTemplates(data);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Failed to load templates");
+      });
   }, []);
 
   const handleGenerate = async () => {
@@ -44,9 +55,13 @@ export function PlaybookStudioPage() {
         },
         body: JSON.stringify({ prompt, os_type: osType }),
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || "Failed to generate draft");
+      }
       const data = await res.json();
       setDraftName(data.name);
+      setDraftCategory(data.category || (osType === "windows" ? "windows" : "audits"));
       setDraftPath(`${data.category}/${data.name}.yml`);
       setDraftContent(data.content);
       setWarnings(data.dangerous_warnings || []);
@@ -63,7 +78,7 @@ export function PlaybookStudioPage() {
         name: draftName || "generated_playbook",
         relative_path: draftPath,
         description: "Created via Playbook Studio",
-        category: osType === "windows" ? "windows" : "audits",
+        category: draftCategory || (osType === "windows" ? "windows" : "audits"),
         os_compatibility: osType,
         content: draftContent,
         approved: false,
@@ -143,6 +158,7 @@ export function PlaybookStudioPage() {
               key={t.id}
               onClick={() => {
                 setDraftName(t.id);
+                setDraftCategory(t.category || (t.os_compatibility === "windows" ? "windows" : "audits"));
                 setDraftPath(`${t.category}/${t.id}.yml`);
                 setDraftContent(t.content);
                 setOsType(t.os_compatibility);

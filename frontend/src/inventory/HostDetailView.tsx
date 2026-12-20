@@ -24,7 +24,7 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
   const [loading, setLoading] = useState(true);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [testBanner, setTestBanner] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [testBanner, setTestBanner] = useState<{ state: "ok" | "pending" | "error"; msg: string } | null>(null);
 
   const loadDetail = async () => {
     setLoading(true);
@@ -48,15 +48,25 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
     setTestBanner(null);
     try {
       const job = await pollConnectivityJob(hostId);
+      const state: "ok" | "pending" | "error" =
+        job.status === "successful"
+          ? "ok"
+          : job.status === "queued" || job.status === "running"
+          ? "pending"
+          : "error";
       setTestBanner({
-        ok: job.status === "successful",
-        msg: job.error_message || `Connectivity job ${job.status}`,
+        state,
+        msg:
+          job.error_message ||
+          (state === "pending"
+            ? `Connectivity job #${job.id} is still ${job.status}. Refresh shortly for the final result.`
+            : `Connectivity job ${job.status}`),
       });
       await loadDetail();
       onHostUpdated();
     } catch (err) {
       setTestBanner({
-        ok: false,
+        state: "error",
         msg: err instanceof Error ? err.message : "Connectivity test failed",
       });
     } finally {
@@ -131,13 +141,17 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
       {testBanner && (
         <div
           className={`p-3.5 rounded-xl border text-sm flex items-center gap-2.5 ${
-            testBanner.ok
+            testBanner.state === "ok"
               ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+              : testBanner.state === "pending"
+              ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
               : "bg-red-500/10 border-red-500/30 text-red-300"
           }`}
         >
-          {testBanner.ok ? (
+          {testBanner.state === "ok" ? (
             <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : testBanner.state === "pending" ? (
+            <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
           ) : (
             <XCircle className="w-4 h-4 shrink-0" />
           )}

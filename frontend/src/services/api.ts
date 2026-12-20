@@ -217,6 +217,14 @@ export async function syntaxCheckPlaybook(id: number): Promise<PlaybookValidatio
   return request<PlaybookValidationResult>(`/api/playbooks/${id}/syntax-check`, { method: "POST" });
 }
 
+export async function approvePlaybook(id: number): Promise<PlaybookItem> {
+  return request<PlaybookItem>(`/api/playbooks/${id}/approve`, { method: "POST" });
+}
+
+export async function rejectPlaybook(id: number): Promise<PlaybookItem> {
+  return request<PlaybookItem>(`/api/playbooks/${id}/reject`, { method: "POST" });
+}
+
 export async function executePlaybook(
   id: number,
   payload: {
