@@ -607,3 +607,89 @@ def test_parse_runner_host_results_and_duration():
     assert parsed["h4"]["status"] == "unreachable"
     assert parsed["h5"]["status"] == "skipped"
     assert parsed["h6"]["status"] == "skipped"
+
+
+def test_onboarding_duplicate_check_allows_inactive_ip():
+    from fastapi import HTTPException
+    from app.services.onboarding_service import check_duplicate_host
+
+    db = SessionLocal()
+    h_inact = InventoryHost(
+        hostname="audit-onboard-inact",
+        ip_address="10.88.5.1",
+        connection_type="ssh",
+        is_active=False,
+    )
+    h_act = InventoryHost(
+        hostname="audit-onboard-act",
+        ip_address="10.88.5.2",
+        connection_type="ssh",
+        is_active=True,
+    )
+    db.add_all([h_inact, h_act])
+    db.commit()
+    ids = [h_inact.id, h_act.id]
+    try:
+        # Reusing IP of an inactive host with a new hostname is allowed
+        check_duplicate_host(db, "audit-onboard-new", "10.88.5.1")
+
+        # Reusing hostname of an inactive host still conflicts (DB unique constraint)
+        with pytest.raises(HTTPException) as exc_name:
+            check_duplicate_host(db, "audit-onboard-inact", "10.88.5.99")
+        assert exc_name.value.status_code == 409
+
+        # Reusing IP of an active host conflicts
+        with pytest.raises(HTTPException) as exc_ip:
+            check_duplicate_host(db, "audit-onboard-new2", "10.88.5.2")
+        assert exc_ip.value.status_code == 409
+    finally:
+        db.query(InventoryHost).filter(InventoryHost.id.in_(ids)).delete(synchronize_session=False)
+        db.commit()
+        db.close()
+
+
+def test_create_dynamic_tunnel_clears_target_fields(client: TestClient):
+    headers = _headers("administrator", "audit_admin")
+    db = SessionLocal()
+    h = InventoryHost(
+        hostname="audit-dyn-tun-host",
+        ip_address="10.88.6.1",
+        operating_system="Ubuntu",
+        connection_type="ssh",
+        is_active=True,
+    )
+    db.add(h)
+    db.commit()
+    db.refresh(h)
+    host_id = h.id
+    db.close()
+
+    prof_id = None
+    try:
+        res = client.post(
+            "/api/terminal/tunnels/profiles",
+            headers=headers,
+            json={
+                "name": "AuditDynSocks",
+                "host_id": host_id,
+                "ssh_username": "ansible",
+                "ssh_port": 22,
+                "tunnel_type": "dynamic",
+                "bind_address": "127.0.0.1",
+                "listen_port": 19080,
+                "target_host": "127.0.0.1",
+                "target_port": 8080,
+            },
+        )
+        assert res.status_code == 201
+        data = res.json()
+        prof_id = data["id"]
+        assert data["target_host"] is None
+        assert data["target_port"] is None
+    finally:
+        if prof_id is not None:
+            client.delete(f"/api/terminal/tunnels/profiles/{prof_id}", headers=headers)
+        db = SessionLocal()
+        db.query(InventoryHost).filter(InventoryHost.id == host_id).delete(synchronize_session=False)
+        db.commit()
+        db.close()
