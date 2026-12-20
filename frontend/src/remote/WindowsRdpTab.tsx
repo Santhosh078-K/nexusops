@@ -29,6 +29,7 @@ import {
   type RdpSessionRecord,
   type WindowsHost,
 } from "./types";
+import { runConfirmedDelete } from "./deleteDialog";
 
 interface ActiveRdpTab {
   sessionUuid: string;
@@ -90,6 +91,9 @@ export function WindowsRdpTab({
   const [fileTransferEnabled, setFileTransferEnabled] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<RdpProfile | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deletingRef = useRef(false);
 
   const runGatewayCheck = useCallback(async (showToast = false) => {
     setCheckingGateway(true);
@@ -691,7 +695,14 @@ export function WindowsRdpTab({
                             >
                               <Copy size={13} />
                             </button>
-                            <button onClick={() => setDeleteTarget(p)} title="Delete" className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400">
+                            <button
+                              onClick={() => {
+                                setDeleteError(null);
+                                setDeleteTarget(p);
+                              }}
+                              title="Delete"
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400"
+                            >
                               <Trash2 size={13} />
                             </button>
                           </div>
@@ -846,23 +857,62 @@ export function WindowsRdpTab({
           <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
             <h3 className="text-base font-bold text-white">Delete RDP Profile</h3>
             <p className="text-slate-400 text-sm">Delete <span className="text-white font-semibold">{deleteTarget.name}</span> and its stored password?</p>
+            {deleteError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300"
+              >
+                <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                <span>{deleteError}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
               <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  if (deletingRef.current) return;
+                  setDeleteError(null);
+                  setDeleteTarget(null);
+                }}
+                className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
                 onClick={async () => {
+                  if (deletingRef.current) return;
+                  deletingRef.current = true;
                   setNotice(null);
                   try {
-                    await remoteApiFetch(`/api/rdp/profiles/${deleteTarget.id}`, { method: "DELETE" });
-                    setDeleteTarget(null);
-                    await onRefresh();
-                  } catch (err: any) {
-                    setNotice({ type: "err", text: err?.message || "Failed to delete RDP profile" });
-                    setDeleteTarget(null);
+                    await runConfirmedDelete(
+                      deleteTarget,
+                      false,
+                      (target) =>
+                        remoteApiFetch(`/api/rdp/profiles/${target.id}`, {
+                          method: "DELETE",
+                        }),
+                      async (target) => {
+                        setNotice({ type: "ok", text: `Deleted RDP profile "${target.name}".` });
+                        await onRefresh();
+                      },
+                      {
+                        setDeleting,
+                        setError: setDeleteError,
+                        setTarget: setDeleteTarget,
+                      },
+                      "Failed to delete RDP profile"
+                    );
+                  } finally {
+                    deletingRef.current = false;
                   }
                 }}
-                className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold"
               >
-                Delete
+                {deleting && <LoaderCircle size={12} className="animate-spin" />}
+                {deleting ? "Deleting..." : deleteError ? "Retry Delete" : "Delete"}
               </button>
             </div>
           </div>

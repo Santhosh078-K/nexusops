@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -21,6 +21,7 @@ import {
   type SshProfile,
   type TunnelProfile,
 } from "./types";
+import { runConfirmedDelete } from "./deleteDialog";
 
 interface TunnelsTabProps {
   hosts: LinuxHost[];
@@ -63,6 +64,9 @@ export function TunnelsTab({
   const [targetHost, setTargetHost] = useState("127.0.0.1");
   const [targetPort, setTargetPort] = useState(5432);
   const [deleteTarget, setDeleteTarget] = useState<TunnelProfile | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deletingRef = useRef(false);
 
   const loadAll = useCallback(async () => {
     try {
@@ -334,7 +338,10 @@ export function TunnelsTab({
                             <Pencil size={13} />
                           </button>
                           <button
-                            onClick={() => setDeleteTarget(tp)}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTarget(tp);
+                            }}
                             title="Delete tunnel"
                             className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400"
                           >
@@ -524,23 +531,62 @@ export function TunnelsTab({
             <p className="text-slate-400 text-sm">
               Delete <span className="text-white font-semibold">{deleteTarget.name}</span>? Any active listener will be stopped.
             </p>
+            {deleteError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300"
+              >
+                <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                <span>{deleteError}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
               <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  if (deletingRef.current) return;
+                  setDeleteError(null);
+                  setDeleteTarget(null);
+                }}
+                className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
                 onClick={async () => {
+                  if (deletingRef.current) return;
+                  deletingRef.current = true;
                   setNotice(null);
                   try {
-                    await remoteApiFetch(`/api/terminal/tunnels/profiles/${deleteTarget.id}`, { method: "DELETE" });
-                    setDeleteTarget(null);
-                    await loadAll();
-                  } catch (err: any) {
-                    setNotice({ type: "err", text: err?.message || "Failed to delete tunnel profile" });
-                    setDeleteTarget(null);
+                    await runConfirmedDelete(
+                      deleteTarget,
+                      false,
+                      (target) =>
+                        remoteApiFetch(`/api/terminal/tunnels/profiles/${target.id}`, {
+                          method: "DELETE",
+                        }),
+                      async (target) => {
+                        setNotice({ type: "ok", text: `Deleted tunnel "${target.name}".` });
+                        await loadAll();
+                      },
+                      {
+                        setDeleting,
+                        setError: setDeleteError,
+                        setTarget: setDeleteTarget,
+                      },
+                      "Failed to delete tunnel profile"
+                    );
+                  } finally {
+                    deletingRef.current = false;
                   }
                 }}
-                className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold"
               >
-                Delete
+                {deleting && <LoaderCircle size={12} className="animate-spin" />}
+                {deleting ? "Deleting..." : deleteError ? "Retry Delete" : "Delete"}
               </button>
             </div>
           </div>

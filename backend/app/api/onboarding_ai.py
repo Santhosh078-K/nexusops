@@ -16,6 +16,7 @@ from app.services.ollama_service import (
 from app.services.onboarding_service import (
     check_duplicate_host,
     ensure_ed25519_keypair,
+    reactivate_host_in_inventory,
     register_host_in_inventory,
     test_tcp_connectivity,
     validate_host_input,
@@ -42,6 +43,7 @@ class WindowsEnrollIn(BaseModel):
     password: str = Field(..., min_length=1)
     port: int = Field(default=5985, ge=1, le=65535)
     transport: str = Field(default="ntlm", pattern="^(ntlm|kerberos|basic)$")
+    reactivate_existing: bool = False
 
 
 class LinuxEnrollIn(BaseModel):
@@ -50,6 +52,7 @@ class LinuxEnrollIn(BaseModel):
     username: str = Field(..., min_length=1, max_length=128)
     password: str = Field(..., min_length=1)
     port: int = Field(default=22, ge=1, le=65535)
+    reactivate_existing: bool = False
 
 
 @router.post("/api/onboarding/windows", status_code=status.HTTP_201_CREATED)
@@ -59,7 +62,13 @@ def enroll_windows_host(
     admin: User = Depends(require_admin),
 ):
     validate_host_input(payload.hostname, payload.ip_address)
-    check_duplicate_host(db, payload.hostname, payload.ip_address)
+    existing_inactive = check_duplicate_host(
+        db,
+        payload.hostname,
+        payload.ip_address,
+        reactivate_existing=payload.reactivate_existing,
+        connection_type="winrm",
+    )
 
     enr = HostEnrollment(
         hostname=payload.hostname,
@@ -93,13 +102,23 @@ def enroll_windows_host(
         db.commit()
         return {"id": enr.id, "status": enr.status, "error_message": enr.error_message}
 
-    inv_host = register_host_in_inventory(db, payload.hostname, payload.ip_address, "windows")
+    if existing_inactive is not None:
+        inv_host = reactivate_host_in_inventory(db, existing_inactive, changed_by_id=admin.id)
+        action = "WINDOWS_ENROLL_REACTIVATED"
+    else:
+        inv_host = register_host_in_inventory(db, payload.hostname, payload.ip_address, "windows")
+        action = "WINDOWS_ENROLL_COMPLETED"
     enr.inventory_host_id = inv_host.id
     enr.status = "completed"
     enr.step_detail = auth_msg
-    _audit(db, admin.id, "WINDOWS_ENROLL_COMPLETED", payload.hostname, f"ip={payload.ip_address}")
+    _audit(db, admin.id, action, payload.hostname, f"ip={payload.ip_address}, host_id={inv_host.id}")
     db.commit()
-    return {"id": enr.id, "status": enr.status, "inventory_host_id": inv_host.id}
+    return {
+        "id": enr.id,
+        "status": enr.status,
+        "inventory_host_id": inv_host.id,
+        "reactivated": existing_inactive is not None,
+    }
 
 
 @router.post("/api/onboarding/linux", status_code=status.HTTP_201_CREATED)
@@ -109,7 +128,13 @@ def enroll_linux_host(
     admin: User = Depends(require_admin),
 ):
     validate_host_input(payload.hostname, payload.ip_address)
-    check_duplicate_host(db, payload.hostname, payload.ip_address)
+    existing_inactive = check_duplicate_host(
+        db,
+        payload.hostname,
+        payload.ip_address,
+        reactivate_existing=payload.reactivate_existing,
+        connection_type="ssh",
+    )
 
     enr = HostEnrollment(
         hostname=payload.hostname,
@@ -143,13 +168,23 @@ def enroll_linux_host(
         db.commit()
         return {"id": enr.id, "status": enr.status, "error_message": enr.error_message}
 
-    inv_host = register_host_in_inventory(db, payload.hostname, payload.ip_address, "linux")
+    if existing_inactive is not None:
+        inv_host = reactivate_host_in_inventory(db, existing_inactive, changed_by_id=admin.id)
+        action = "LINUX_ENROLL_REACTIVATED"
+    else:
+        inv_host = register_host_in_inventory(db, payload.hostname, payload.ip_address, "linux")
+        action = "LINUX_ENROLL_COMPLETED"
     enr.inventory_host_id = inv_host.id
     enr.status = "completed"
     enr.step_detail = auth_msg
-    _audit(db, admin.id, "LINUX_ENROLL_COMPLETED", payload.hostname, f"ip={payload.ip_address}")
+    _audit(db, admin.id, action, payload.hostname, f"ip={payload.ip_address}, host_id={inv_host.id}")
     db.commit()
-    return {"id": enr.id, "status": enr.status, "inventory_host_id": inv_host.id}
+    return {
+        "id": enr.id,
+        "status": enr.status,
+        "inventory_host_id": inv_host.id,
+        "reactivated": existing_inactive is not None,
+    }
 
 
 @router.get("/api/onboarding/enrollments")

@@ -40,6 +40,32 @@ from app.services.playbook_service import (
 router = APIRouter(prefix="/api/playbooks", tags=["playbooks"])
 
 
+def _ensure_playbook_validated_for_approval(pb: Playbook) -> None:
+    if pb.validation_status != "valid":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Playbook must pass Ansible syntax-check (validation_status='valid') "
+                f"before approval (current status: {pb.validation_status})."
+            ),
+        )
+    try:
+        resolved = resolve_playbook_path(pb.file_path, must_exist=True)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Playbook file cannot be verified for approval: {exc}",
+        )
+    current_hash = compute_content_hash(resolved.read_text(encoding="utf-8"))
+    if not pb.validated_content_hash or pb.validated_content_hash != current_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Playbook content has changed since last validation. Re-run Ansible syntax-check before approving.",
+        )
+
+
 def _to_out(pb: Playbook) -> PlaybookOut:
     return PlaybookOut(
         id=pb.id,
@@ -266,6 +292,17 @@ def update_playbook(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    if payload.content is not None and payload.approved is True:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Cannot approve a playbook in the same request that modifies its content. "
+                "Save content, run Ansible syntax-check, then approve."
+            ),
+        )
+    if payload.approved is True:
+        _ensure_playbook_validated_for_approval(pb)
 
     if payload.content is not None:
         valid_yaml, yaml_msg = validate_yaml_content(payload.content)
@@ -624,6 +661,7 @@ def approve_playbook(
     pb = db.query(Playbook).filter(Playbook.id == playbook_id).first()
     if not pb:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playbook not found")
+    _ensure_playbook_validated_for_approval(pb)
     pb.approved = True
     pb.updated_at = datetime.now(timezone.utc)
     pb.updated_by_id = current_user.id

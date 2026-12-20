@@ -130,19 +130,123 @@ export async function fetchConnectivityJob(jobId: number): Promise<ConnectivityJ
   return request<ConnectivityJob>(`/api/inventory/connectivity-jobs/${jobId}`);
 }
 
-export async function pollConnectivityJob(hostId: number): Promise<ConnectivityJob> {
-  const job = await testHostConnectivityAsync(hostId);
-  for (let i = 0; i < 30; i++) {
-    if (job.status === "successful" || job.status === "failed" || job.status === "cancelled") {
-      return job;
+export const TERMINAL_CONNECTIVITY_STATUSES = new Set([
+  "successful",
+  "failed",
+  "cancelled",
+]);
+
+export interface PollConnectivityOptions {
+  intervalMs?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  jobId?: number;
+  onUpdate?: (job: ConnectivityJob) => void;
+}
+
+export class ConnectivityPollError extends Error {
+  code: "timeout" | "aborted" | "network";
+  job?: ConnectivityJob;
+
+  constructor(
+    message: string,
+    code: "timeout" | "aborted" | "network",
+    job?: ConnectivityJob
+  ) {
+    super(message);
+    this.name = "ConnectivityPollError";
+    this.code = code;
+    this.job = job;
+  }
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export async function pollExistingConnectivityJob(
+  jobId: number,
+  options: Omit<PollConnectivityOptions, "jobId"> = {},
+  initialJob?: ConnectivityJob
+): Promise<ConnectivityJob> {
+  const intervalMs = options.intervalMs ?? 1500;
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  const signal = options.signal;
+  const deadline = Date.now() + timeoutMs;
+
+  let current = initialJob;
+  if (!current) {
+    if (signal?.aborted) {
+      throw new ConnectivityPollError("Connectivity polling cancelled.", "aborted");
     }
-    await new Promise((r) => setTimeout(r, 800));
-    const current = await fetchConnectivityJob(job.id);
-    if (current.status === "successful" || current.status === "failed" || current.status === "cancelled") {
-      return current;
+    try {
+      current = await fetchConnectivityJob(jobId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error while checking connectivity job";
+      throw new ConnectivityPollError(msg, "network");
     }
   }
-  return fetchConnectivityJob(job.id);
+  options.onUpdate?.(current);
+
+  while (!TERMINAL_CONNECTIVITY_STATUSES.has(current.status)) {
+    if (signal?.aborted) {
+      throw new ConnectivityPollError("Connectivity polling cancelled.", "aborted", current);
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new ConnectivityPollError(
+        `Connectivity job #${current.id} did not finish within ${Math.max(1, Math.round(timeoutMs / 1000))}s (status: ${current.status}).`,
+        "timeout",
+        current
+      );
+    }
+    await sleepWithAbort(Math.min(intervalMs, remaining), signal);
+    if (signal?.aborted) {
+      throw new ConnectivityPollError("Connectivity polling cancelled.", "aborted", current);
+    }
+    try {
+      current = await fetchConnectivityJob(current.id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error while polling connectivity job";
+      throw new ConnectivityPollError(msg, "network", current);
+    }
+    options.onUpdate?.(current);
+  }
+
+  return current;
+}
+
+export async function pollConnectivityJob(
+  hostId: number,
+  options: PollConnectivityOptions = {}
+): Promise<ConnectivityJob> {
+  if (options.signal?.aborted) {
+    throw new ConnectivityPollError("Connectivity polling cancelled.", "aborted");
+  }
+  if (options.jobId !== undefined) {
+    return pollExistingConnectivityJob(options.jobId, options);
+  }
+  let job: ConnectivityJob;
+  try {
+    job = await testHostConnectivityAsync(hostId);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to start connectivity test";
+    throw new ConnectivityPollError(msg, "network");
+  }
+  return pollExistingConnectivityJob(job.id, options, job);
 }
 
 import type {

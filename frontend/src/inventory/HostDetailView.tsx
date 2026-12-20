@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -10,7 +10,11 @@ import {
   Server,
   XCircle,
 } from "lucide-react";
-import { fetchHostDetail, pollConnectivityJob } from "../services/api";
+import {
+  ConnectivityPollError,
+  fetchHostDetail,
+  pollConnectivityJob,
+} from "../services/api";
 import type { HostDetail } from "../types";
 
 interface HostDetailViewProps {
@@ -23,54 +27,115 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
   const [host, setHost] = useState<HostDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [testing, setTesting] = useState(false);
+  const [pendingJobId, setPendingJobId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [testBanner, setTestBanner] = useState<{ state: "ok" | "pending" | "error"; msg: string } | null>(null);
 
-  const loadDetail = async () => {
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const testInFlightRef = useRef(false);
+  const activeHostIdRef = useRef(hostId);
+
+  const loadDetail = useCallback(async (targetHostId: number = hostId) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchHostDetail(hostId);
+      const data = await fetchHostDetail(targetHostId);
+      if (activeHostIdRef.current !== targetHostId) return;
       setHost(data);
     } catch (err) {
+      if (activeHostIdRef.current !== targetHostId) return;
       setError(err instanceof Error ? err.message : "Failed to load host details");
     } finally {
-      setLoading(false);
+      if (activeHostIdRef.current === targetHostId) {
+        setLoading(false);
+      }
     }
-  };
-
-  useEffect(() => {
-    loadDetail();
   }, [hostId]);
 
-  const handleTest = async () => {
-    setTesting(true);
+  useEffect(() => {
+    activeHostIdRef.current = hostId;
     setTestBanner(null);
+    setPendingJobId(null);
+    setTesting(false);
+    testInFlightRef.current = false;
+    loadDetail(hostId);
+
+    return () => {
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+        pollAbortRef.current = null;
+      }
+      testInFlightRef.current = false;
+    };
+  }, [hostId, loadDetail]);
+
+  const handleTest = async (resumeJobId?: number) => {
+    if (testInFlightRef.current) return;
+    testInFlightRef.current = true;
+    const targetHostId = hostId;
+    const ac = new AbortController();
+    pollAbortRef.current = ac;
+
+    setTesting(true);
+    setTestBanner({
+      state: "pending",
+      msg: resumeJobId
+        ? `Resuming check for connectivity job #${resumeJobId}...`
+        : "Starting connectivity test...",
+    });
+
     try {
-      const job = await pollConnectivityJob(hostId);
-      const state: "ok" | "pending" | "error" =
-        job.status === "successful"
-          ? "ok"
-          : job.status === "queued" || job.status === "running"
-          ? "pending"
-          : "error";
-      setTestBanner({
-        state,
-        msg:
-          job.error_message ||
-          (state === "pending"
-            ? `Connectivity job #${job.id} is still ${job.status}. Refresh shortly for the final result.`
-            : `Connectivity job ${job.status}`),
+      const job = await pollConnectivityJob(targetHostId, {
+        jobId: resumeJobId,
+        signal: ac.signal,
+        onUpdate: (current) => {
+          if (ac.signal.aborted || activeHostIdRef.current !== targetHostId) return;
+          if (current.status === "queued" || current.status === "running") {
+            setPendingJobId(current.id);
+            setTestBanner({
+              state: "pending",
+              msg: `Connectivity job #${current.id} is ${current.status}...`,
+            });
+          }
+        },
       });
-      await loadDetail();
+      if (ac.signal.aborted || activeHostIdRef.current !== targetHostId) return;
+      setPendingJobId(null);
+      setTestBanner({
+        state: job.status === "successful" ? "ok" : "error",
+        msg: job.error_message || `Connectivity job #${job.id} ${job.status}`,
+      });
+      await loadDetail(targetHostId);
       onHostUpdated();
     } catch (err) {
-      setTestBanner({
-        state: "error",
-        msg: err instanceof Error ? err.message : "Connectivity test failed",
-      });
+      if (err instanceof ConnectivityPollError && err.code === "aborted") {
+        return;
+      }
+      if (ac.signal.aborted || activeHostIdRef.current !== targetHostId) return;
+      if (err instanceof ConnectivityPollError) {
+        const nextJobId = err.job?.id ?? resumeJobId ?? null;
+        setPendingJobId(nextJobId);
+        setTestBanner({
+          state: err.code === "timeout" ? "pending" : "error",
+          msg:
+            err.code === "timeout"
+              ? `${err.message} Click "Resume Checking" to keep polling the same job.`
+              : `Network error checking connectivity job${nextJobId ? ` #${nextJobId}` : ""}: ${err.message}`,
+        });
+      } else {
+        setTestBanner({
+          state: "error",
+          msg: err instanceof Error ? err.message : "Connectivity test failed",
+        });
+      }
     } finally {
-      setTesting(false);
+      if (pollAbortRef.current === ac) {
+        pollAbortRef.current = null;
+      }
+      if (activeHostIdRef.current === targetHostId) {
+        testInFlightRef.current = false;
+        setTesting(false);
+      }
     }
   };
 
@@ -129,18 +194,22 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
         </div>
 
         <button
-          onClick={handleTest}
+          onClick={() => handleTest(pendingJobId ?? undefined)}
           disabled={testing}
           className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-sm font-medium flex items-center gap-2 disabled:opacity-50"
         >
           <RefreshCw className={`w-4 h-4 ${testing ? "animate-spin" : ""}`} />
-          {testing ? "Testing..." : `Test ${host.connection_type.toUpperCase()} Connectivity`}
+          {testing
+            ? "Testing..."
+            : pendingJobId
+            ? `Resume Checking Job #${pendingJobId}`
+            : `Test ${host.connection_type.toUpperCase()} Connectivity`}
         </button>
       </div>
 
       {testBanner && (
         <div
-          className={`p-3.5 rounded-xl border text-sm flex items-center gap-2.5 ${
+          className={`p-3.5 rounded-xl border text-sm flex flex-wrap items-center justify-between gap-2.5 ${
             testBanner.state === "ok"
               ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
               : testBanner.state === "pending"
@@ -148,14 +217,25 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
               : "bg-red-500/10 border-red-500/30 text-red-300"
           }`}
         >
-          {testBanner.state === "ok" ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          ) : testBanner.state === "pending" ? (
-            <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
-          ) : (
-            <XCircle className="w-4 h-4 shrink-0" />
+          <div className="flex items-center gap-2.5">
+            {testBanner.state === "ok" ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : testBanner.state === "pending" ? (
+              <RefreshCw className={`w-4 h-4 shrink-0 ${testing ? "animate-spin" : ""}`} />
+            ) : (
+              <XCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{testBanner.msg}</span>
+          </div>
+          {!testing && pendingJobId && (
+            <button
+              type="button"
+              onClick={() => handleTest(pendingJobId)}
+              className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium"
+            >
+              Resume Checking
+            </button>
           )}
-          <span>{testBanner.msg}</span>
         </div>
       )}
 

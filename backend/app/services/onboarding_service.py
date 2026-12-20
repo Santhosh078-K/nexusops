@@ -3,13 +3,14 @@ import os
 import re
 import socket
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.models.models import InventoryGroup, InventoryHost
+from app.models.models import InventoryChangeLog, InventoryGroup, InventoryHost
 
 HOSTNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,253}$")
 SSH_KEY_DIR = Path(__file__).resolve().parents[2] / "data" / "ssh_keys"
@@ -25,18 +26,19 @@ def validate_host_input(hostname: str, ip_address: str) -> None:
         raise HTTPException(status_code=400, detail="Invalid IP address format")
 
 
-def check_duplicate_host(db: Session, hostname: str, ip_address: str) -> None:
-    dup_name = (
-        db.query(InventoryHost)
-        .filter(InventoryHost.hostname == hostname)
-        .first()
-    )
-    if dup_name:
-        state = " (inactive)" if not dup_name.is_active else ""
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Host '{dup_name.hostname}' ({dup_name.ip_address}){state} already exists in inventory",
-        )
+def check_duplicate_host(
+    db: Session,
+    hostname: str,
+    ip_address: str,
+    *,
+    reactivate_existing: bool = False,
+    connection_type: str | None = None,
+) -> InventoryHost | None:
+    """Validate uniqueness for active hosts and resolve explicit reactivation of an inactive host.
+
+    Returns the inactive InventoryHost to reactivate when `reactivate_existing=True`
+    and its IP address and connection_type match without overwriting configuration.
+    """
     dup_ip = (
         db.query(InventoryHost)
         .filter(InventoryHost.ip_address == ip_address, InventoryHost.is_active.is_(True))
@@ -47,6 +49,49 @@ def check_duplicate_host(db: Session, hostname: str, ip_address: str) -> None:
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Active host '{dup_ip.hostname}' ({dup_ip.ip_address}) already exists in inventory",
         )
+
+    dup_name = (
+        db.query(InventoryHost)
+        .filter(InventoryHost.hostname == hostname)
+        .first()
+    )
+    if dup_name:
+        if dup_name.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Active host '{dup_name.hostname}' ({dup_name.ip_address}) already exists in inventory",
+            )
+        if not reactivate_existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Inactive host '{dup_name.hostname}' (id={dup_name.id}, ip={dup_name.ip_address}, "
+                    f"connection_type={dup_name.connection_type}) already exists in inventory. "
+                    "Re-run onboarding with reactivate_existing=true to reactivate it while preserving "
+                    "its existing ID, history, relationships, and configuration."
+                ),
+            )
+        if dup_name.ip_address != ip_address:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Cannot reactivate inactive host '{dup_name.hostname}' (id={dup_name.id}): "
+                    f"existing IP '{dup_name.ip_address}' does not match requested IP '{ip_address}'. "
+                    "Existing configuration will not be overwritten automatically."
+                ),
+            )
+        if connection_type and dup_name.connection_type != connection_type:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Cannot reactivate inactive host '{dup_name.hostname}' (id={dup_name.id}): "
+                    f"existing connection_type '{dup_name.connection_type}' does not match "
+                    f"requested '{connection_type}'. Existing configuration will not be overwritten automatically."
+                ),
+            )
+        return dup_name
+
+    return None
 
 
 def test_tcp_connectivity(ip_address: str, port: int, timeout: float = 5.0) -> Tuple[bool, str]:
@@ -91,6 +136,33 @@ def register_host_in_inventory(
         inventory_group_id=group.id if group else None,
     )
     db.add(host)
+    db.flush()
+    return host
+
+
+def reactivate_host_in_inventory(
+    db: Session,
+    host: InventoryHost,
+    *,
+    changed_by_id: int | None = None,
+    details: str = "Reactivated via onboarding after connectivity and authentication verification",
+) -> InventoryHost:
+    """Reactivate an existing inactive host without overwriting configuration, ID, or history."""
+    now = datetime.now(timezone.utc)
+    host.is_active = True
+    host.deactivated_at = None
+    host.status = "online"
+    host.last_checked = now
+    host.last_seen = now
+    db.add(
+        InventoryChangeLog(
+            host_id=host.id,
+            hostname=host.hostname,
+            action="reactivate",
+            changed_by_id=changed_by_id,
+            details=details,
+        )
+    )
     db.flush()
     return host
 
