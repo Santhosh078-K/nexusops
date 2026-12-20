@@ -71,17 +71,17 @@ Start the gateway using Docker Compose:
 
 ```bash
 cd nexusops
-GUACAMOLE_JSON_SECRET_KEY=<same-32-hex-chars> docker compose -f docker-compose.guacamole.yml up -d
+docker compose -f docker-compose.guacamole.yml up -d
 ```
 
-Check health (the healthcheck explicitly asserts `guacamole-auth-json-1.5.5.jar` is present and `/guacamole/` responds):
+Check health (the healthcheck verifies `guacamole-auth-json-1.5.5.jar`, `json-secret-key:` in `guacamole.properties`, and `/guacamole/` HTTP reachability):
 
 ```bash
 docker compose -f docker-compose.guacamole.yml ps
 curl -fsS http://127.0.0.1:8088/guacamole/ | head -n 5
 ```
 
-> **Note:** Do **not** assume setting `JSON_SECRET_KEY` alone installs `guacamole-auth-json`. Mounting `guacamole-auth-json-1.5.5.jar` into `./guacamole/extensions/` and `guacamole.properties` with `json-secret-key` and `extension-priority: json` guarantees the extension loads deterministically in offline environments. No SQL database setup is needed for Guacamole itself because NexusOps stores RDP profiles and session audit logs in SQLite.
+> **Note:** Do **not** set `JSON_SECRET_KEY` in `docker-compose.guacamole.yml` when mounting `guacamole-auth-json-1.5.5.jar` into `./guacamole/extensions/`. The `guacamole/guacamole:1.5.5` entrypoint script (`start.sh`) copies `GUACAMOLE_HOME=/etc/guacamole` into `/home/guacamole/.guacamole` and then runs `ln -s /opt/guacamole/json/guacamole-auth-*.jar` if `JSON_SECRET_KEY` is set, which fails with `File exists`. Supplying `json-secret-key:` inside `guacamole.properties` loads the mounted extension cleanly. No SQL database setup is needed for Guacamole itself because NexusOps stores RDP/VNC profiles and session audit logs in SQLite.
 
 ---
 

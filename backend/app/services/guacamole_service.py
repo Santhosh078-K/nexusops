@@ -154,7 +154,9 @@ async def check_guacamole_health() -> dict:
                 base["error"] = f"Guacamole web endpoint returned HTTP {web_resp.status_code}."
                 return base
 
-            tok_resp = await client.post(f"{guac_url}/api/tokens", data={})
+            # Send an empty form-encoded `data` field: guacamole-auth-json 1.5.5 returns 500
+            # when the request body is completely empty, vs 403 INVALID_CREDENTIALS when parsed.
+            tok_resp = await client.post(f"{guac_url}/api/tokens", data={"data": ""})
             # Without credentials, a working Guacamole server returns 403/400/401 JSON.
             if tok_resp.status_code in {400, 401, 403}:
                 base["api_tokens_status"] = "ready"

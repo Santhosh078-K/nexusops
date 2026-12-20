@@ -2,7 +2,7 @@
 
 This directory supplies the explicit extensions and properties mounted by `docker-compose.guacamole.yml`.
 
-> **Important:** Do **not** assume setting `JSON_SECRET_KEY` alone installs `guacamole-auth-json` in `guacamole/guacamole:1.5.5`. The extension JAR must be explicitly placed in `./extensions/`.
+> **Note:** `guacamole/guacamole:1.5.5` also ships `/opt/guacamole/json/guacamole-auth-json-1.5.5.jar` internally, **however** this Compose stack explicitly mounts `./extensions/guacamole-auth-json-1.5.5.jar` and `./guacamole.properties` via `GUACAMOLE_HOME=/etc/guacamole`. Do **not** also set `JSON_SECRET_KEY` in `docker-compose.guacamole.yml` alongside the mounted JAR, or `start.sh` will exit with `ln: ... File exists`.
 
 ## Required Setup Before Starting `docker compose -f docker-compose.guacamole.yml up -d`
 
