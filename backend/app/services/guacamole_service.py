@@ -178,14 +178,19 @@ async def check_guacamole_health() -> dict:
     return base
 
 
-async def create_guacamole_rdp_session(
+async def create_guacamole_session(
     *,
+    protocol: str,
     username: str,
     connection_name: str,
     parameters: Dict[str, str],
     session_uuid: Optional[str] = None,
+    timeout_seconds: Optional[int] = None,
 ) -> dict:
-    """Exchange an encrypted auth-json payload with Apache Guacamole for an HTML5 RDP URL."""
+    """Exchange an encrypted auth-json payload with Apache Guacamole for an HTML5 desktop URL."""
+    if protocol not in {"rdp", "vnc"}:
+        raise GuacamoleError(f"Unsupported Guacamole protocol: {protocol}", status_code=400)
+
     settings = get_settings()
     guac_url = settings.GUACAMOLE_URL.strip().rstrip("/")
     public_url = (settings.GUACAMOLE_PUBLIC_URL.strip() or guac_url).rstrip("/")
@@ -211,18 +216,23 @@ async def create_guacamole_rdp_session(
         "expires": int(expires_dt.timestamp() * 1000),
         "connections": {
             connection_name: {
-                "protocol": "rdp",
+                "protocol": protocol,
                 "parameters": parameters,
             }
         },
     }
     encrypted_data = encrypt_guacamole_json(payload, secret_key)
 
+    req_timeout = (
+        max(3, min(60, int(timeout_seconds)))
+        if timeout_seconds is not None
+        else settings.GUACAMOLE_TIMEOUT_SECONDS
+    )
     token_endpoint = f"{guac_url}/api/tokens"
     try:
         async with httpx.AsyncClient(
             verify=settings.GUACAMOLE_VERIFY_TLS,
-            timeout=settings.GUACAMOLE_TIMEOUT_SECONDS,
+            timeout=req_timeout,
         ) as client:
             resp = await client.post(token_endpoint, data={"data": encrypted_data})
     except httpx.TimeoutException:
@@ -263,3 +273,39 @@ async def create_guacamole_rdp_session(
         "client_url": client_url,
         "expires_at": expires_dt.isoformat(),
     }
+
+
+async def create_guacamole_rdp_session(
+    *,
+    username: str,
+    connection_name: str,
+    parameters: Dict[str, str],
+    session_uuid: Optional[str] = None,
+) -> dict:
+    """Provision a Guacamole HTML5 RDP session."""
+    return await create_guacamole_session(
+        protocol="rdp",
+        username=username,
+        connection_name=connection_name,
+        parameters=parameters,
+        session_uuid=session_uuid,
+    )
+
+
+async def create_guacamole_vnc_session(
+    *,
+    username: str,
+    connection_name: str,
+    parameters: Dict[str, str],
+    session_uuid: Optional[str] = None,
+    timeout_seconds: Optional[int] = None,
+) -> dict:
+    """Provision a Guacamole HTML5 VNC session."""
+    return await create_guacamole_session(
+        protocol="vnc",
+        username=username,
+        connection_name=connection_name,
+        parameters=parameters,
+        session_uuid=session_uuid,
+        timeout_seconds=timeout_seconds,
+    )

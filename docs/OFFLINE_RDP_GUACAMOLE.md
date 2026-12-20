@@ -154,6 +154,12 @@ NexusOps keeps **Network Level Authentication (`security=nla`)** enabled and **c
 ### Optional: RDP File Transfer Drive Mapping
 When `file_transfer_enabled` is enabled on an RDP profile, NexusOps passes `drive-path=/drive/user-<id>`. To persist and isolate transferred files inside `guacd`, mount a dedicated writable volume at `/drive` in `docker-compose.guacamole.yml` owned by the `guacd` container user.
 
+### VNC Remote Desktop Support (Shared Guacamole Gateway)
+VNC profiles (`TigerVNC`, `TightVNC`, `RealVNC`, `UltraVNC`, and compatible servers) reuse the same `guacamole` and `guacd` containers via `guacamole-auth-json` with `protocol: "vnc"`:
+- Standard RFB password authentication is not strongly encrypted over untrusted networks. For non-isolated LAN segments, forward the VNC port over SSH to `127.0.0.1` and choose **SSH Tunnel (`ssh_tunnel`)** encryption mode (enforced to loopback destinations).
+- Profiles set to **TLS Required (`tls_required`)** fail closed unless `GUACAMOLE_VNC_TLS_SUPPORTED=true` is explicitly verified on your deployed `guacd`/`libvncclient` build. NexusOps never silently downgrades to plaintext VNC.
+- Optionally restrict VNC destinations with `VNC_ALLOWED_TARGETS` in `backend/.env` (comma-separated `host` or `host:port` list).
+
 ---
 
 ## 5. `CREDENTIAL_ENCRYPTION_KEY` Rotation & Recovery

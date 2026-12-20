@@ -31,13 +31,15 @@ class Settings(BaseSettings):
     ZABBIX_URL: str = ""
     ZABBIX_API_TOKEN: str = ""
 
-    # Remote Access / Guacamole RDP Gateway
+    # Remote Access / Guacamole RDP & VNC Gateway
     GUACAMOLE_URL: str = ""
     GUACAMOLE_PUBLIC_URL: str = ""
     GUACAMOLE_JSON_SECRET_KEY: str = ""
     GUACAMOLE_VERIFY_TLS: bool = True
     GUACAMOLE_TIMEOUT_SECONDS: int = 15
     GUACAMOLE_TOKEN_TTL_SECONDS: int = 3600
+    GUACAMOLE_VNC_TLS_SUPPORTED: bool = False
+    VNC_ALLOWED_TARGETS: str = ""
     SFTP_MAX_UPLOAD_BYTES: int = 104857600  # 100 MB
     SSH_TUNNEL_ALLOWED_TARGETS: str = ""
 

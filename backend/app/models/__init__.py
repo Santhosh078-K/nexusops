@@ -29,6 +29,8 @@ from app.models.models import (
     SshTunnelProfile,
     User,
     UserSession,
+    VncConnectionProfile,
+    VncSession,
     ZabbixConfig,
     ZabbixHostMapping,
     ZabbixProblem,

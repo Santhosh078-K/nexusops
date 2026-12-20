@@ -6,6 +6,7 @@ export type RemoteAccessSection =
   | "sftp"
   | "tunnels"
   | "rdp"
+  | "vnc"
   | "recent"
   | "favorites";
 
@@ -195,6 +196,68 @@ export interface RemoteAccessHealth {
   verified_linux_hosts: number;
   active_terminals: number;
   active_tunnels: number;
+}
+
+export interface VncCandidateHost {
+  id: number;
+  hostname: string;
+  ip_address: string;
+  operating_system: string | null;
+  connection_type: string;
+  status: string;
+  source: "inventory";
+  vnc_detected: false;
+}
+
+export interface VncProfile {
+  id: number;
+  name: string;
+  host_source: "inventory" | "manual";
+  host_id: number | null;
+  hostname: string;
+  ip_address: string;
+  target_host: string;
+  operating_system: string | null;
+  host_status: string;
+  vnc_port: number;
+  display_number: number | null;
+  effective_port: number;
+  server_type: "tigervnc" | "tightvnc" | "realvnc" | "ultravnc" | "other";
+  auth_mode: "vnc_password" | "username_password" | "none";
+  encryption_mode: "standard" | "ssh_tunnel" | "tls_required";
+  username: string | null;
+  has_username: boolean;
+  has_password: boolean;
+  color_depth: number;
+  clipboard_enabled: boolean;
+  read_only: boolean;
+  compress_level: number;
+  cursor_mode: "local" | "remote";
+  timeout_seconds: number;
+  is_favorite: boolean;
+  notes: string | null;
+  last_connected_at: string | null;
+  created_by: number | null;
+  created_at: string | null;
+}
+
+export interface VncSessionRecord {
+  session_uuid: string;
+  profile_id: number | null;
+  profile_name: string | null;
+  host_id: number | null;
+  hostname: string;
+  target_host: string;
+  target_port: number;
+  status: string;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number;
+  close_reason: string | null;
+}
+
+export interface VncGatewayHealth extends RdpGatewayHealth {
+  vnc_tls_supported: boolean;
 }
 
 export async function remoteApiFetch<T = any>(

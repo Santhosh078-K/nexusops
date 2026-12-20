@@ -736,3 +736,58 @@ class RdpSession(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     close_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+
+class VncConnectionProfile(Base):
+    __tablename__ = "vnc_connection_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    host_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    host_source: Mapped[str] = mapped_column(String(16), nullable=False, default="inventory")  # inventory, manual
+    target_host: Mapped[str] = mapped_column(String(255), nullable=False)
+    vnc_port: Mapped[int] = mapped_column(Integer, nullable=False, default=5900)
+    display_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    server_type: Mapped[str] = mapped_column(String(32), nullable=False, default="tigervnc")
+    auth_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="vnc_password")
+    encryption_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="standard")
+    username: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    encrypted_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    color_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=24)
+    clipboard_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    read_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    compress_level: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    cursor_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="local")
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
+    is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_connected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class VncSession(Base):
+    __tablename__ = "vnc_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    session_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    profile_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("vnc_connection_profiles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    host_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("inventory_hosts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    target_host: Mapped[str] = mapped_column(String(255), nullable=False)
+    target_port: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    guacamole_connection_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    close_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

@@ -5,6 +5,7 @@ import {
   Clock,
   FolderOpen,
   Monitor,
+  MonitorPlay,
   Plus,
   RefreshCw,
   Server,
@@ -17,6 +18,7 @@ import { TerminalSessionsTab } from "./TerminalSessionsTab";
 import { SftpTab } from "./SftpTab";
 import { TunnelsTab } from "./TunnelsTab";
 import { WindowsRdpTab } from "./WindowsRdpTab";
+import { VncDesktopTab } from "./VncDesktopTab";
 import {
   formatRelativeTime,
   remoteApiFetch,
@@ -27,6 +29,8 @@ import {
   type RemoteAccessSection,
   type SshProfile,
   type TerminalLaunchRequest,
+  type VncCandidateHost,
+  type VncProfile,
   type WindowsHost,
 } from "./types";
 
@@ -40,6 +44,8 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
   const [sshProfiles, setSshProfiles] = useState<SshProfile[]>([]);
   const [windowsHosts, setWindowsHosts] = useState<WindowsHost[]>([]);
   const [rdpProfiles, setRdpProfiles] = useState<RdpProfile[]>([]);
+  const [vncHosts, setVncHosts] = useState<VncCandidateHost[]>([]);
+  const [vncProfiles, setVncProfiles] = useState<VncProfile[]>([]);
   const [remoteHealth, setRemoteHealth] = useState<RemoteAccessHealth | null>(null);
   const [rdpStatus, setRdpStatus] = useState<RdpGatewayStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -48,16 +54,19 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
   const [activeTerminalCount, setActiveTerminalCount] = useState(0);
   const [activeTunnelCount, setActiveTunnelCount] = useState(0);
   const [activeRdpCount, setActiveRdpCount] = useState(0);
+  const [activeVncCount, setActiveVncCount] = useState(0);
 
   const [launchRequest, setLaunchRequest] = useState<TerminalLaunchRequest | null>(null);
   const [sftpTarget, setSftpTarget] = useState<{ hostId: number; profileId?: number | null; reqId: number } | null>(null);
   const [rdpLaunchProfile, setRdpLaunchProfile] = useState<{ profile: RdpProfile; reqId: number } | null>(null);
+  const [vncLaunchProfile, setVncLaunchProfile] = useState<{ profile: VncProfile; reqId: number } | null>(null);
 
   // Header "New Connection" menu + cross-tab create triggers
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [sshCreateSeq, setSshCreateSeq] = useState(0);
   const [tunnelCreateSeq, setTunnelCreateSeq] = useState(0);
   const [rdpCreateSeq, setRdpCreateSeq] = useState(0);
+  const [vncCreateSeq, setVncCreateSeq] = useState(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -78,11 +87,13 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
     setRefreshing(true);
     try {
       setLoadError(null);
-      const [lh, sp, wh, rp, rh, rs] = await Promise.all([
+      const [lh, sp, wh, rp, vh, vp, rh, rs] = await Promise.all([
         remoteApiFetch<LinuxHost[]>("/api/terminal/hosts"),
         remoteApiFetch<SshProfile[]>("/api/terminal/profiles"),
         remoteApiFetch<WindowsHost[]>("/api/rdp/hosts"),
         remoteApiFetch<RdpProfile[]>("/api/rdp/profiles"),
+        remoteApiFetch<VncCandidateHost[]>("/api/vnc/hosts"),
+        remoteApiFetch<VncProfile[]>("/api/vnc/profiles"),
         remoteApiFetch<RemoteAccessHealth>("/api/terminal/health"),
         remoteApiFetch<RdpGatewayStatus>("/api/rdp/status"),
       ]);
@@ -90,6 +101,8 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
       setSshProfiles(sp);
       setWindowsHosts(wh);
       setRdpProfiles(rp);
+      setVncHosts(vh);
+      setVncProfiles(vp);
       setRemoteHealth(rh);
       setRdpStatus(rs);
     } catch (err: any) {
@@ -124,6 +137,11 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
     setSection("rdp");
   }, []);
 
+  const handleOpenVncProfile = useCallback((profile: VncProfile) => {
+    setVncLaunchProfile({ profile, reqId: Date.now() });
+    setSection("vnc");
+  }, []);
+
   const tabs: {
     id: RemoteAccessSection;
     label: string;
@@ -135,20 +153,25 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
     { id: "sftp", label: "SFTP Files", icon: FolderOpen },
     { id: "tunnels", label: "SSH Tunnels", icon: ArrowLeftRight, badge: activeTunnelCount || undefined },
     { id: "rdp", label: "Windows RDP", icon: Monitor, badge: activeRdpCount || undefined },
+    { id: "vnc", label: "VNC Desktop", icon: MonitorPlay, badge: activeVncCount || undefined },
     { id: "recent", label: "Recent", icon: Clock },
     { id: "favorites", label: "Favourites", icon: Star },
   ];
 
   const favSsh = sshProfiles.filter((p) => p.is_favorite);
   const favRdp = rdpProfiles.filter((p) => p.is_favorite);
+  const favVnc = vncProfiles.filter((p) => p.is_favorite);
   const recentSsh = sshProfiles
     .filter((p) => Boolean(p.last_connected_at))
     .sort((a, b) => (b.last_connected_at || "").localeCompare(a.last_connected_at || ""));
   const recentRdp = rdpProfiles
     .filter((p) => Boolean(p.last_connected_at))
     .sort((a, b) => (b.last_connected_at || "").localeCompare(a.last_connected_at || ""));
+  const recentVnc = vncProfiles
+    .filter((p) => Boolean(p.last_connected_at))
+    .sort((a, b) => (b.last_connected_at || "").localeCompare(a.last_connected_at || ""));
 
-  const liveActiveTotal = activeTerminalCount + activeTunnelCount + activeRdpCount;
+  const liveActiveTotal = activeTerminalCount + activeTunnelCount + activeRdpCount + activeVncCount;
 
   return (
     <div className="space-y-4">
@@ -184,7 +207,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                     rdpStatus?.configured ? "bg-emerald-400" : "bg-amber-400"
                   }`}
                 />
-                {rdpStatus?.configured ? "RDP Gateway Configured" : "RDP Gateway Off"}
+                {rdpStatus?.configured ? "RDP/VNC Gateway Configured" : "RDP/VNC Gateway Off"}
               </span>
               {liveActiveTotal > 0 && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-300">
@@ -194,7 +217,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
             </div>
           </div>
           <p className="text-sm text-slate-400">
-            Secure SSH sessions, SFTP transfers, loopback port forwarding, and Windows RDP via Guacamole.
+            Secure SSH sessions, SFTP transfers, loopback port forwarding, Windows RDP, and VNC via Guacamole.
           </p>
         </div>
 
@@ -237,6 +260,16 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
                 >
                   <Monitor size={14} className="text-sky-400" /> Windows RDP Profile
+                </button>
+                <button
+                  onClick={() => {
+                    setNewMenuOpen(false);
+                    setSection("vnc");
+                    setVncCreateSeq((n) => n + 1);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                >
+                  <MonitorPlay size={14} className="text-indigo-400" /> VNC Desktop Profile
                 </button>
               </div>
             )}
@@ -333,7 +366,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
           />
         )}
 
-        {/* Keep WindowsRdpTab mounted if sessions are active so iframes stay live */}
+        {/* Keep WindowsRdpTab & VncDesktopTab mounted so active Guacamole iframes stay live */}
         <div className={section === "rdp" ? "block" : "hidden"}>
           <WindowsRdpTab
             hosts={windowsHosts}
@@ -346,8 +379,20 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
           />
         </div>
 
+        <div className={section === "vnc" ? "block" : "hidden"}>
+          <VncDesktopTab
+            hosts={vncHosts}
+            profiles={vncProfiles}
+            createTrigger={vncCreateSeq}
+            launchProfile={vncLaunchProfile}
+            onConsumeLaunchProfile={() => setVncLaunchProfile(null)}
+            onRefresh={loadAll}
+            onActiveCountChange={setActiveVncCount}
+          />
+        </div>
+
         {(section === "favorites" || section === "recent") && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -445,6 +490,48 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                         className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shrink-0"
                       >
                         Connect RDP
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <MonitorPlay size={15} className="text-indigo-400" />
+                  VNC {section === "favorites" ? "Favourites" : "Recent Connections"}
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {(section === "favorites" ? favVnc : recentVnc).length}
+                </span>
+              </div>
+              <div className="divide-y divide-slate-800/70">
+                {(section === "favorites" ? favVnc : recentVnc).length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    No {section === "favorites" ? "favourite" : "recent"} VNC connections yet.
+                  </div>
+                ) : (
+                  (section === "favorites" ? favVnc : recentVnc).map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-800/25"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-white truncate">{p.name}</div>
+                        <div className="text-xs text-slate-400 font-mono truncate">
+                          {p.ip_address}:{p.effective_port}
+                          <span className="font-sans text-slate-500 ml-2">
+                            {formatRelativeTime(p.last_connected_at)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleOpenVncProfile(p)}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shrink-0"
+                      >
+                        Connect VNC
                       </button>
                     </div>
                   ))

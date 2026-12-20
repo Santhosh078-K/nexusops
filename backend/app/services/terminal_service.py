@@ -22,6 +22,7 @@ from app.models.models import (
     SshHostFingerprint,
     SshTunnelProfile,
     User,
+    VncSession,
 )
 from app.services.enterprise_service import CredentialEncryptionError, decrypt_secret
 
@@ -314,12 +315,25 @@ def recover_stale_remote_access_state(db: Session) -> dict:
             synchronize_session=False,
         )
     )
-    if stale_terms or stale_tunnels or stale_rdp:
+    stale_vnc = (
+        db.query(VncSession)
+        .filter(VncSession.status == "active")
+        .update(
+            {
+                "status": "closed",
+                "ended_at": now,
+                "close_reason": "Closed during server restart",
+            },
+            synchronize_session=False,
+        )
+    )
+    if stale_terms or stale_tunnels or stale_rdp or stale_vnc:
         db.commit()
     return {
         "terminal_sessions": stale_terms,
         "tunnel_profiles": stale_tunnels,
         "rdp_sessions": stale_rdp,
+        "vnc_sessions": stale_vnc,
     }
 
 

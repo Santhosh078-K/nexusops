@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, dashboard, enterprise, inventory, jobs, onboarding_ai, playbooks, rdp, reports, software, terminal, users, zabbix
+from app.api import auth, dashboard, enterprise, inventory, jobs, onboarding_ai, playbooks, rdp, reports, software, terminal, users, vnc, zabbix
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.init_db import init_db
@@ -78,6 +78,7 @@ app.include_router(zabbix.router)
 app.include_router(onboarding_ai.router)
 app.include_router(terminal.router)
 app.include_router(rdp.router)
+app.include_router(vnc.router)
 
 
 @app.get("/api/health")
