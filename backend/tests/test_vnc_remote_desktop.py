@@ -568,3 +568,239 @@ def test_vnc_guacamole_provisioning_multi_session_revocation_and_recovery(vnc_en
 
     c.delete(f"/api/vnc/profiles/{p1}", headers=h1)
     c.delete(f"/api/vnc/profiles/{p2}", headers=h1)
+
+
+def test_vnc_managed_ssh_tunnel_real_asyncssh_duplicate_block_and_cleanup(vnc_env, monkeypatch):
+    """Test real AsyncSSH local port forward -> disposable loopback RFB 3.8 server."""
+    import asyncssh
+    from app.models.models import ConnectionProfile, SshHostFingerprint
+    from app.services.vnc_tunnel_service import _ACTIVE_VNC_TUNNELS
+
+    c = vnc_env["client"]
+    h1 = vnc_env["a1_hdr"]
+    a1_id = vnc_env["a1_id"]
+    rfb_port = vnc_env["rfb_port"]
+    settings = get_settings()
+    hex_key = "00112233445566778899aabbccddeeff"
+
+    ssh_port = _free_port()
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+    host_fp = host_key.get_fingerprint("sha256")
+
+    class _TestSshServer(asyncssh.SSHServer):
+        def begin_auth(self, username):
+            return True
+
+        def password_auth_supported(self):
+            return True
+
+        def validate_password(self, username, password):
+            return username == "vncssh" and password == "SshTunnelPass!1"
+
+        def connection_requested(self, dest_host, dest_port, orig_host, orig_port):
+            return dest_host in {"127.0.0.1", "localhost"} and dest_port == rfb_port
+
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+    holder = {}
+
+    async def _run_ssh():
+        srv = await asyncssh.create_server(
+            _TestSshServer,
+            "127.0.0.1",
+            ssh_port,
+            server_host_keys=[host_key],
+        )
+        holder["srv"] = srv
+        ready.set()
+        await srv.wait_closed()
+
+    t = threading.Thread(
+        target=lambda: (asyncio.set_event_loop(loop), loop.run_until_complete(_run_ssh())),
+        daemon=True,
+    )
+    t.start()
+    assert ready.wait(timeout=5)
+
+    db = SessionLocal()
+    try:
+        from app.services.enterprise_service import encrypt_secret
+
+        ssh_host = InventoryHost(
+            hostname="vnc-ssh-bastion",
+            ip_address="127.0.0.1",
+            operating_system="Kali Linux",
+            connection_type="ssh",
+            status="online",
+            is_active=True,
+        )
+        db.add(ssh_host)
+        db.flush()
+        ssh_prof = ConnectionProfile(
+            name="VNC-Test-SSH-Prof",
+            host_id=ssh_host.id,
+            ssh_username="vncssh",
+            ssh_port=ssh_port,
+            auth_method="password",
+            encrypted_password=encrypt_secret("SshTunnelPass!1"),
+            created_by=a1_id,
+        )
+        db.add(ssh_prof)
+        db.flush()
+        db.commit()
+        ssh_host_id, ssh_prof_id = ssh_host.id, ssh_prof.id
+    finally:
+        db.close()
+
+    monkeypatch.setattr(settings, "GUACAMOLE_TUNNEL_BIND_HOST", "127.0.0.1")
+    monkeypatch.setattr(settings, "GUACAMOLE_TUNNEL_TARGET_HOST", "127.0.0.1")
+    monkeypatch.setattr(settings, "GUACAMOLE_URL", "http://127.0.0.1:8088/guacamole")
+    monkeypatch.setattr(settings, "GUACAMOLE_PUBLIC_URL", "http://localhost:8088/guacamole")
+    monkeypatch.setattr(settings, "GUACAMOLE_JSON_SECRET_KEY", hex_key)
+
+    vnc_prof_id = None
+    try:
+        # Non-loopback target_host is accepted when ssh_profile_id is supplied
+        created = c.post(
+            "/api/vnc/profiles",
+            headers=h1,
+            json={
+                "name": "VNC-Managed-SSH-Kali",
+                "host_source": "manual",
+                "target_host": "192.168.56.10",
+                "display_number": 1,
+                "vnc_port": rfb_port - 0,  # override below by clearing display
+                "server_type": "tigervnc",
+                "auth_mode": "vnc_password",
+                "encryption_mode": "ssh_tunnel",
+                "ssh_profile_id": ssh_prof_id,
+                "remote_vnc_host": "127.0.0.1",
+                "password": "VncSecretPassword!88",
+            },
+        )
+        # Mismatched display_number vs rfb_port returns 400 -> create without display_number
+        assert created.status_code == 400
+        created = c.post(
+            "/api/vnc/profiles",
+            headers=h1,
+            json={
+                "name": "VNC-Managed-SSH-Kali",
+                "host_source": "manual",
+                "target_host": "192.168.56.10",
+                "vnc_port": rfb_port,
+                "server_type": "tigervnc",
+                "auth_mode": "vnc_password",
+                "encryption_mode": "ssh_tunnel",
+                "ssh_profile_id": ssh_prof_id,
+                "remote_vnc_host": "127.0.0.1",
+                "password": "VncSecretPassword!88",
+            },
+        )
+        assert created.status_code == 201
+        vnc_prof_id = created.json()["id"]
+        assert created.json()["ssh_profile_id"] == ssh_prof_id
+        assert created.json()["ssh_fingerprint_verified"] is False
+
+        # Unpinned SSH host fingerprint fails closed (403)
+        assert c.post(f"/api/vnc/profiles/{vnc_prof_id}/test", headers=h1).status_code == 403
+        assert c.post(f"/api/vnc/profiles/{vnc_prof_id}/connect", headers=h1).status_code == 403
+
+        # Pin SSH host fingerprint
+        db = SessionLocal()
+        try:
+            db.add(
+                SshHostFingerprint(
+                    host_id=ssh_host_id,
+                    hostname="vnc-ssh-bastion",
+                    ip_address="127.0.0.1",
+                    port=ssh_port,
+                    fingerprint_sha256=host_fp,
+                    approved_by=a1_id,
+                )
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        # Probe over SSH tunnel detects RFB 003.008
+        probe = c.post(f"/api/vnc/profiles/{vnc_prof_id}/test", headers=h1)
+        assert probe.status_code == 200
+        assert probe.json()["check_level"] == "ssh_tunnel_rfb_banner"
+        assert probe.json()["rfb_detected"] is True
+        assert probe.json()["rfb_version"] == "003.008"
+        assert probe.json()["ssh_connected"] is True
+
+        # If Guacamole fails, SSH tunnel is immediately closed (no leaked listener)
+        mock_err_client = AsyncMock()
+        mock_err_client.post.side_effect = httpx.ConnectError("down")
+        cm_err = MagicMock()
+        cm_err.__aenter__ = AsyncMock(return_value=mock_err_client)
+        cm_err.__aexit__ = AsyncMock(return_value=False)
+        with patch("app.services.guacamole_service.httpx.AsyncClient", return_value=cm_err):
+            fail_conn = c.post(f"/api/vnc/profiles/{vnc_prof_id}/connect", headers=h1)
+        assert fail_conn.status_code == 502
+        assert len(_ACTIVE_VNC_TUNNELS) == 0
+
+        # Healthy Guacamole -> payload uses tunneled endpoint, NOT 192.168.56.10
+        captured = []
+
+        async def _fake_post(url, data=None):
+            captured.append(_decrypt_guac_payload(data["data"], hex_key))
+            r = MagicMock(status_code=200)
+            r.json.return_value = {"authToken": "tun-tok-1"}
+            return r
+
+        mock_ok = AsyncMock()
+        mock_ok.post.side_effect = _fake_post
+        cm_ok = MagicMock()
+        cm_ok.__aenter__ = AsyncMock(return_value=mock_ok)
+        cm_ok.__aexit__ = AsyncMock(return_value=False)
+        with patch("app.services.guacamole_service.httpx.AsyncClient", return_value=cm_ok):
+            conn_res = c.post(f"/api/vnc/profiles/{vnc_prof_id}/connect", headers=h1)
+        assert conn_res.status_code == 200
+        body = conn_res.json()
+        suuid = body["session_uuid"]
+        assert body["ssh_tunneled"] is True
+        assert body["tunnel_endpoint"].startswith("127.0.0.1:")
+        t_port = int(body["tunnel_endpoint"].split(":")[1])
+
+        guac_conn = next(iter(captured[0]["connections"].values()))
+        assert guac_conn["protocol"] == "vnc"
+        assert guac_conn["parameters"]["hostname"] == "127.0.0.1"
+        assert guac_conn["parameters"]["port"] == str(t_port)
+
+        # Duplicate active session on same profile is rejected (409)
+        dup_sess = c.post(f"/api/vnc/profiles/{vnc_prof_id}/connect", headers=h1)
+        assert dup_sess.status_code == 409
+
+        # Close revokes Guacamole token AND closes SSH tunnel listener
+        del_resp = MagicMock(status_code=204)
+        mock_del = AsyncMock()
+        mock_del.delete.return_value = del_resp
+        cm_del = MagicMock()
+        cm_del.__aenter__ = AsyncMock(return_value=mock_del)
+        cm_del.__aexit__ = AsyncMock(return_value=False)
+        with patch("app.services.guacamole_service.httpx.AsyncClient", return_value=cm_del):
+            cl = c.post(f"/api/vnc/sessions/{suuid}/close", headers=h1)
+        assert cl.status_code == 200
+        assert cl.json()["token_revoked"] is True
+        assert cl.json()["tunnel_closed"] is True
+        assert suuid not in _ACTIVE_VNC_TUNNELS
+
+        with pytest.raises(OSError):
+            with socket.create_connection(("127.0.0.1", t_port), timeout=1):
+                pass
+    finally:
+        if vnc_prof_id is not None:
+            c.delete(f"/api/vnc/profiles/{vnc_prof_id}", headers=h1)
+        db = SessionLocal()
+        try:
+            db.query(VncSession).filter(VncSession.user_id == a1_id).delete(synchronize_session=False)
+            db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == ssh_host_id).delete()
+            db.query(ConnectionProfile).filter(ConnectionProfile.id == ssh_prof_id).delete()
+            db.query(InventoryHost).filter(InventoryHost.id == ssh_host_id).delete()
+            db.commit()
+        finally:
+            db.close()
+        loop.call_soon_threadsafe(holder["srv"].close)
+        t.join(timeout=3)

@@ -404,6 +404,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
           <VncDesktopTab
             hosts={vncHosts}
             profiles={vncProfiles}
+            sshProfiles={sshProfiles}
             createTrigger={vncCreateSeq}
             launchProfile={vncLaunchProfile}
             onConsumeLaunchProfile={() => setVncLaunchProfile(null)}

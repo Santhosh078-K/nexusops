@@ -34,7 +34,9 @@ async def lifespan(app: FastAPI):
             close_all_active_connections,
             close_all_active_tunnels_async,
         )
+        from app.services.vnc_tunnel_service import close_all_vnc_ssh_tunnels
 
+        await close_all_vnc_ssh_tunnels()
         await close_all_active_tunnels_async()
         close_all_active_connections()
         clear_active_rdp_tokens()

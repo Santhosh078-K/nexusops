@@ -755,6 +755,12 @@ class VncConnectionProfile(Base):
     server_type: Mapped[str] = mapped_column(String(32), nullable=False, default="tigervnc")
     auth_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="vnc_password")
     encryption_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="standard")
+    ssh_profile_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("connection_profiles.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    remote_vnc_host: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="127.0.0.1", server_default="127.0.0.1"
+    )
     username: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     encrypted_password: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     color_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=24)
@@ -789,6 +795,9 @@ class VncSession(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     guacamole_connection_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    tunnel_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    tunnel_bind_host: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    tunnel_local_port: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

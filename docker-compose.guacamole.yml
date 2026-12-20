@@ -6,6 +6,9 @@ services:
     volumes:
       # Optional persistent drive mapping for RDP file transfer (/drive/user-<id>)
       - ./guacamole/drive:/drive
+    extra_hosts:
+      # Allow guacd to reach host-bound backend SSH tunnels cleanly on fresh installs
+      - "host.docker.internal:host-gateway"
     networks:
       - nexusops_rdp_net
     healthcheck:

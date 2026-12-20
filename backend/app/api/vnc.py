@@ -15,7 +15,9 @@ from app.core.database import get_db
 from app.core.deps import require_admin
 from app.models.models import (
     AuditLog,
+    ConnectionProfile,
     InventoryHost,
+    SshHostFingerprint,
     User,
     VncConnectionProfile,
     VncSession,
@@ -33,6 +35,13 @@ from app.services.guacamole_service import (
     revoke_guacamole_token,
 )
 from app.services.software_service import redact_secrets
+from app.services.vnc_tunnel_service import (
+    close_vnc_ssh_tunnel,
+    get_active_vnc_tunnel_info,
+    open_vnc_ssh_tunnel,
+    probe_vnc_rfb_over_ssh_tunnel,
+    reap_abandoned_vnc_sessions,
+)
 
 router = APIRouter(prefix="/api/vnc", tags=["VNC Remote Desktop"])
 
@@ -62,7 +71,30 @@ def _is_loopback_host(host: str) -> bool:
         return False
 
 
-def validate_vnc_target(host_str: str, port: int, encryption_mode: str) -> str:
+def validate_remote_vnc_host(host_str: str) -> str:
+    """Validate the remote VNC host reached from the inside of an SSH tunnel."""
+    target = (host_str or "").strip() or "127.0.0.1"
+    if any(ch.isspace() for ch in target) or any(bad in target for bad in ("://", "/", "\\", "@", "\x00")):
+        raise HTTPException(status_code=400, detail="Invalid characters in remote_vnc_host.")
+    is_ip = False
+    try:
+        ip_obj = ipaddress.ip_address(target)
+        is_ip = True
+        if ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_link_local:
+            raise HTTPException(status_code=403, detail="Forbidden remote_vnc_host address.")
+    except ValueError:
+        pass
+    if not is_ip and not _HOSTNAME_RE.match(target):
+        raise HTTPException(status_code=400, detail="Invalid remote_vnc_host hostname or IP.")
+    return target
+
+
+def validate_vnc_target(
+    host_str: str,
+    port: int,
+    encryption_mode: str,
+    ssh_profile_id: Optional[int] = None,
+) -> str:
     """Validate VNC destination hostname/IP and port against SSRF and downgrade risks."""
     target = (host_str or "").strip()
     if not target:
@@ -94,10 +126,13 @@ def validate_vnc_target(host_str: str, port: int, encryption_mode: str) -> str:
         if target.lower() in {"guacd", "guacamole"}:
             raise HTTPException(status_code=403, detail="Internal Guacamole service hostnames are forbidden.")
 
-    if encryption_mode == "ssh_tunnel" and not _is_loopback_host(target):
+    if encryption_mode == "ssh_tunnel" and ssh_profile_id is None and not _is_loopback_host(target):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="SSH Tunnel encryption mode requires a loopback target (127.0.0.1, ::1, or localhost) to prevent plaintext VNC traffic.",
+            detail=(
+                "SSH Tunnel encryption mode requires either a loopback target (127.0.0.1, ::1, or localhost) "
+                "or a saved SSH tunnel profile (ssh_profile_id) so NexusOps can establish the tunnel securely."
+            ),
         )
 
     settings = get_settings()
@@ -210,11 +245,32 @@ def _get_owned_vnc_profile(db: Session, profile_id: int, user: User) -> VncConne
     return prof
 
 
+def _validate_owned_ssh_profile(
+    db: Session, ssh_profile_id: Optional[int], admin: User
+) -> Optional[ConnectionProfile]:
+    if ssh_profile_id is None:
+        return None
+    prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == ssh_profile_id).first()
+    if not prof:
+        raise HTTPException(status_code=404, detail="Selected SSH tunnel profile not found.")
+    if prof.created_by is not None and prof.created_by != admin.id:
+        raise HTTPException(status_code=403, detail="Not authorized to use this SSH tunnel profile.")
+    return prof
+
+
 def _serialize_vnc_profile(
     p: VncConnectionProfile,
     host_map: dict[int, InventoryHost],
+    ssh_prof_map: Optional[dict[int, ConnectionProfile]] = None,
+    fp_host_ids: Optional[set[int]] = None,
 ) -> dict:
     host = host_map.get(p.host_id) if p.host_id is not None else None
+    ssh_prof = ssh_prof_map.get(p.ssh_profile_id) if (ssh_prof_map and p.ssh_profile_id is not None) else None
+    ssh_fp_ok = (
+        (ssh_prof.host_id in fp_host_ids)
+        if (ssh_prof is not None and fp_host_ids is not None)
+        else False
+    )
     return {
         "id": p.id,
         "name": p.name,
@@ -231,6 +287,10 @@ def _serialize_vnc_profile(
         "server_type": p.server_type,
         "auth_mode": p.auth_mode,
         "encryption_mode": p.encryption_mode,
+        "ssh_profile_id": p.ssh_profile_id,
+        "ssh_profile_name": ssh_prof.name if ssh_prof else None,
+        "ssh_fingerprint_verified": ssh_fp_ok,
+        "remote_vnc_host": p.remote_vnc_host or "127.0.0.1",
         "username": p.username if p.auth_mode == "username_password" else None,
         "has_username": bool(p.username),
         "has_password": bool(p.encrypted_password),
@@ -248,6 +308,28 @@ def _serialize_vnc_profile(
     }
 
 
+def _load_ssh_maps(db: Session, rows: list[VncConnectionProfile]) -> tuple[dict[int, ConnectionProfile], set[int]]:
+    ssh_ids = {p.ssh_profile_id for p in rows if p.ssh_profile_id is not None}
+    ssh_profs = (
+        db.query(ConnectionProfile).filter(ConnectionProfile.id.in_(ssh_ids)).all()
+        if ssh_ids
+        else []
+    )
+    ssh_prof_map = {sp.id: sp for sp in ssh_profs}
+    ssh_host_ids = {sp.host_id for sp in ssh_profs}
+    fp_host_ids = (
+        {
+            fp.host_id
+            for fp in db.query(SshHostFingerprint)
+            .filter(SshHostFingerprint.host_id.in_(ssh_host_ids))
+            .all()
+        }
+        if ssh_host_ids
+        else set()
+    )
+    return ssh_prof_map, fp_host_ids
+
+
 class VncProfileIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     host_source: str = Field(default="inventory", pattern="^(inventory|manual)$")
@@ -258,6 +340,8 @@ class VncProfileIn(BaseModel):
     server_type: str = Field(default="tigervnc", max_length=32)
     auth_mode: str = Field(default="vnc_password", max_length=32)
     encryption_mode: str = Field(default="standard", max_length=32)
+    ssh_profile_id: Optional[int] = None
+    remote_vnc_host: str = Field(default="127.0.0.1", max_length=255)
     username: Optional[str] = Field(default=None, max_length=128)
     password: Optional[str] = None
     color_depth: int = Field(default=24)
@@ -281,6 +365,9 @@ class VncProfileUpdateIn(BaseModel):
     server_type: Optional[str] = Field(default=None, max_length=32)
     auth_mode: Optional[str] = Field(default=None, max_length=32)
     encryption_mode: Optional[str] = Field(default=None, max_length=32)
+    ssh_profile_id: Optional[int] = None
+    clear_ssh_profile: bool = False
+    remote_vnc_host: Optional[str] = Field(default=None, max_length=255)
     username: Optional[str] = Field(default=None, max_length=128)
     password: Optional[str] = None
     color_depth: Optional[int] = None
@@ -341,6 +428,52 @@ def list_vnc_candidate_hosts(db: Session = Depends(get_db), _: User = Depends(re
     ]
 
 
+@router.get("/ssh-profiles")
+def list_vnc_ssh_tunnel_profiles(
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """List saved SSH profiles eligible for VNC SSH tunneling (never exposes credentials)."""
+    profs = (
+        db.query(ConnectionProfile)
+        .filter(
+            or_(
+                ConnectionProfile.created_by == admin.id,
+                ConnectionProfile.created_by.is_(None),
+            )
+        )
+        .order_by(ConnectionProfile.name.asc())
+        .all()
+    )
+    host_ids = {p.host_id for p in profs}
+    hosts = db.query(InventoryHost).filter(InventoryHost.id.in_(host_ids)).all() if host_ids else []
+    host_map = {h.id: h for h in hosts}
+    fps = (
+        {
+            f.host_id
+            for f in db.query(SshHostFingerprint)
+            .filter(SshHostFingerprint.host_id.in_(host_ids))
+            .all()
+        }
+        if host_ids
+        else set()
+    )
+    return [
+        {
+            "id": p.id,
+            "name": p.name,
+            "host_id": p.host_id,
+            "hostname": host_map[p.host_id].hostname if p.host_id in host_map else None,
+            "ip_address": host_map[p.host_id].ip_address if p.host_id in host_map else None,
+            "ssh_username": p.ssh_username,
+            "ssh_port": p.ssh_port,
+            "auth_method": p.auth_method,
+            "fingerprint_verified": p.host_id in fps,
+        }
+        for p in profs
+    ]
+
+
 @router.get("/profiles")
 def list_vnc_profiles(
     search: Optional[str] = Query(default=None),
@@ -376,7 +509,8 @@ def list_vnc_profiles(
         else []
     )
     host_map = {h.id: h for h in hosts}
-    items = [_serialize_vnc_profile(p, host_map) for p in rows]
+    ssh_prof_map, fp_host_ids = _load_ssh_maps(db, rows)
+    items = [_serialize_vnc_profile(p, host_map, ssh_prof_map, fp_host_ids) for p in rows]
 
     if search and search.strip():
         needle = search.strip().lower()
@@ -404,7 +538,8 @@ def get_vnc_profile(
         if prof.host_id is not None
         else None
     )
-    return _serialize_vnc_profile(prof, {host.id: host} if host else {})
+    ssh_prof_map, fp_host_ids = _load_ssh_maps(db, [prof])
+    return _serialize_vnc_profile(prof, {host.id: host} if host else {}, ssh_prof_map, fp_host_ids)
 
 
 @router.post("/profiles", status_code=status.HTTP_201_CREATED)
@@ -423,6 +558,8 @@ def create_vnc_profile(
         timeout_seconds=payload.timeout_seconds,
     )
     effective_port = resolve_effective_vnc_port(payload.vnc_port, payload.display_number)
+    _validate_owned_ssh_profile(db, payload.ssh_profile_id, admin)
+    remote_vnc_host = validate_remote_vnc_host(payload.remote_vnc_host)
 
     host: Optional[InventoryHost] = None
     if payload.host_source == "inventory":
@@ -431,10 +568,14 @@ def create_vnc_profile(
         host = db.query(InventoryHost).filter(InventoryHost.id == payload.host_id).first()
         if not host:
             raise HTTPException(status_code=404, detail="Inventory host not found.")
-        resolved_target = validate_vnc_target(host.ip_address, effective_port, payload.encryption_mode)
+        resolved_target = validate_vnc_target(
+            host.ip_address, effective_port, payload.encryption_mode, payload.ssh_profile_id
+        )
         resolved_host_id = host.id
     else:
-        resolved_target = validate_vnc_target(payload.target_host or "", effective_port, payload.encryption_mode)
+        resolved_target = validate_vnc_target(
+            payload.target_host or "", effective_port, payload.encryption_mode, payload.ssh_profile_id
+        )
         resolved_host_id = None
 
     name = payload.name.strip()
@@ -458,6 +599,8 @@ def create_vnc_profile(
         server_type=payload.server_type,
         auth_mode=payload.auth_mode,
         encryption_mode=payload.encryption_mode,
+        ssh_profile_id=payload.ssh_profile_id,
+        remote_vnc_host=remote_vnc_host,
         username=(payload.username.strip() if payload.username else None)
         if payload.auth_mode == "username_password"
         else None,
@@ -478,11 +621,12 @@ def create_vnc_profile(
         admin.id,
         "VNC_PROFILE_CREATED",
         prof.name,
-        f"source={prof.host_source} target={resolved_target}:{effective_port} server={prof.server_type}",
+        f"source={prof.host_source} target={resolved_target}:{effective_port} server={prof.server_type} ssh_tunnel={bool(prof.ssh_profile_id)}",
     )
     db.commit()
     db.refresh(prof)
-    return _serialize_vnc_profile(prof, {host.id: host} if host else {})
+    ssh_prof_map, fp_host_ids = _load_ssh_maps(db, [prof])
+    return _serialize_vnc_profile(prof, {host.id: host} if host else {}, ssh_prof_map, fp_host_ids)
 
 
 @router.put("/profiles/{profile_id}")
@@ -509,6 +653,16 @@ def update_vnc_profile(
     new_server_type = payload.server_type or prof.server_type
     new_auth_mode = payload.auth_mode or prof.auth_mode
     new_enc_mode = payload.encryption_mode or prof.encryption_mode
+    new_ssh_profile_id = (
+        None
+        if payload.clear_ssh_profile
+        else (payload.ssh_profile_id if payload.ssh_profile_id is not None else prof.ssh_profile_id)
+    )
+    new_remote_vnc_host = validate_remote_vnc_host(
+        payload.remote_vnc_host if payload.remote_vnc_host is not None else (prof.remote_vnc_host or "127.0.0.1")
+    )
+    _validate_owned_ssh_profile(db, new_ssh_profile_id, admin)
+
     new_color_depth = payload.color_depth if payload.color_depth is not None else prof.color_depth
     new_compress = payload.compress_level if payload.compress_level is not None else prof.compress_level
     new_cursor = payload.cursor_mode or prof.cursor_mode
@@ -542,11 +696,15 @@ def update_vnc_profile(
         host = db.query(InventoryHost).filter(InventoryHost.id == target_host_id).first()
         if not host:
             raise HTTPException(status_code=404, detail="Inventory host not found.")
-        resolved_target = validate_vnc_target(host.ip_address, effective_port, new_enc_mode)
+        resolved_target = validate_vnc_target(
+            host.ip_address, effective_port, new_enc_mode, new_ssh_profile_id
+        )
         prof.host_id = host.id
     else:
         raw_target = payload.target_host if payload.target_host is not None else prof.target_host
-        resolved_target = validate_vnc_target(raw_target or "", effective_port, new_enc_mode)
+        resolved_target = validate_vnc_target(
+            raw_target or "", effective_port, new_enc_mode, new_ssh_profile_id
+        )
         prof.host_id = None
 
     prof.host_source = new_source
@@ -556,6 +714,8 @@ def update_vnc_profile(
     prof.server_type = new_server_type
     prof.auth_mode = new_auth_mode
     prof.encryption_mode = new_enc_mode
+    prof.ssh_profile_id = new_ssh_profile_id
+    prof.remote_vnc_host = new_remote_vnc_host
     prof.color_depth = new_color_depth
     prof.compress_level = new_compress
     prof.cursor_mode = new_cursor
@@ -584,10 +744,11 @@ def update_vnc_profile(
         except CredentialEncryptionError as exc:
             raise HTTPException(status_code=500, detail=str(exc))
 
-    _audit(db, admin.id, "VNC_PROFILE_UPDATED", prof.name, f"id={prof.id}")
+    _audit(db, admin.id, "VNC_PROFILE_UPDATED", prof.name, f"id={prof.id} ssh_tunnel={bool(prof.ssh_profile_id)}")
     db.commit()
     db.refresh(prof)
-    return _serialize_vnc_profile(prof, {host.id: host} if host else {})
+    ssh_prof_map, fp_host_ids = _load_ssh_maps(db, [prof])
+    return _serialize_vnc_profile(prof, {host.id: host} if host else {}, ssh_prof_map, fp_host_ids)
 
 
 @router.put("/profiles/{profile_id}/credentials")
@@ -653,6 +814,8 @@ def duplicate_vnc_profile(
         server_type=orig.server_type,
         auth_mode=orig.auth_mode,
         encryption_mode=orig.encryption_mode,
+        ssh_profile_id=orig.ssh_profile_id,
+        remote_vnc_host=orig.remote_vnc_host or "127.0.0.1",
         username=orig.username,
         encrypted_password=orig.encrypted_password,
         color_depth=orig.color_depth,
@@ -674,11 +837,12 @@ def duplicate_vnc_profile(
         if dup.host_id is not None
         else None
     )
-    return _serialize_vnc_profile(dup, {host.id: host} if host else {})
+    ssh_prof_map, fp_host_ids = _load_ssh_maps(db, [dup])
+    return _serialize_vnc_profile(dup, {host.id: host} if host else {}, ssh_prof_map, fp_host_ids)
 
 
 @router.post("/profiles/{profile_id}/test")
-def test_vnc_connectivity(
+async def test_vnc_connectivity(
     profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
@@ -691,10 +855,21 @@ def test_vnc_connectivity(
     )
     target = host.ip_address if host else prof.target_host
     port = 5900 + prof.display_number if prof.display_number is not None else prof.vnc_port
-    validate_vnc_target(target, port, prof.encryption_mode)
+    validate_vnc_target(target, port, prof.encryption_mode, prof.ssh_profile_id)
 
     try:
-        result = probe_vnc_rfb_banner(target, port, timeout_seconds=prof.timeout_seconds)
+        if prof.ssh_profile_id is not None:
+            remote_host = validate_remote_vnc_host(prof.remote_vnc_host or "127.0.0.1")
+            result = await probe_vnc_rfb_over_ssh_tunnel(
+                db,
+                ssh_profile_id=prof.ssh_profile_id,
+                owner_id=admin.id,
+                remote_vnc_host=remote_host,
+                remote_vnc_port=port,
+                timeout_seconds=prof.timeout_seconds,
+            )
+        else:
+            result = probe_vnc_rfb_banner(target, port, timeout_seconds=prof.timeout_seconds)
     except HTTPException as exc:
         _audit(db, admin.id, "VNC_CONNECTIVITY_TEST_FAILED", prof.name, f"{target}:{port} {exc.detail}")
         db.commit()
@@ -717,8 +892,28 @@ async def connect_vnc_profile(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    await reap_abandoned_vnc_sessions(db)
     prof = _get_owned_vnc_profile(db, profile_id, admin)
     settings = get_settings()
+
+    # Prevent duplicate active sessions for the same user and VNC profile.
+    existing_active = (
+        db.query(VncSession)
+        .filter(
+            VncSession.user_id == admin.id,
+            VncSession.profile_id == prof.id,
+            VncSession.status == "active",
+        )
+        .first()
+    )
+    if existing_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"An active VNC session already exists for '{prof.name}' "
+                f"(session_uuid={existing_active.session_uuid}). Disconnect it before reconnecting."
+            ),
+        )
 
     host = (
         db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).first()
@@ -727,7 +922,7 @@ async def connect_vnc_profile(
     )
     target = host.ip_address if host else prof.target_host
     port = 5900 + prof.display_number if prof.display_number is not None else prof.vnc_port
-    validate_vnc_target(target, port, prof.encryption_mode)
+    validate_vnc_target(target, port, prof.encryption_mode, prof.ssh_profile_id)
 
     # Never silently downgrade an encryption-required profile
     if prof.encryption_mode == "tls_required" and not settings.GUACAMOLE_VNC_TLS_SUPPORTED:
@@ -789,6 +984,61 @@ async def connect_vnc_profile(
     session_uuid = str(uuid.uuid4())
     conn_name = f"nexusops-vnc-{prof.id}-{session_uuid[:8]}"
 
+    # Fail fast before opening an SSH tunnel if Guacamole itself is unconfigured.
+    if not is_guacamole_configured():
+        err_msg = "Apache Guacamole is not configured. Set GUACAMOLE_URL and GUACAMOLE_JSON_SECRET_KEY."
+        db.add(
+            VncSession(
+                session_uuid=session_uuid,
+                profile_id=prof.id,
+                host_id=prof.host_id,
+                target_host=target,
+                target_port=port,
+                user_id=admin.id,
+                guacamole_connection_id=conn_name,
+                status="failed",
+                ended_at=datetime.now(timezone.utc),
+                close_reason=err_msg,
+            )
+        )
+        _audit(db, admin.id, "VNC_SESSION_FAILED", prof.name, err_msg)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=err_msg)
+
+    tunnel_info: Optional[dict] = None
+    if prof.ssh_profile_id is not None:
+        remote_host = validate_remote_vnc_host(prof.remote_vnc_host or "127.0.0.1")
+        try:
+            tunnel_info = await open_vnc_ssh_tunnel(
+                db,
+                ssh_profile_id=prof.ssh_profile_id,
+                owner_id=admin.id,
+                remote_vnc_host=remote_host,
+                remote_vnc_port=port,
+                session_uuid=session_uuid,
+                timeout_seconds=prof.timeout_seconds,
+            )
+        except HTTPException as exc:
+            db.add(
+                VncSession(
+                    session_uuid=session_uuid,
+                    profile_id=prof.id,
+                    host_id=prof.host_id,
+                    target_host=target,
+                    target_port=port,
+                    user_id=admin.id,
+                    guacamole_connection_id=conn_name,
+                    status="failed",
+                    ended_at=datetime.now(timezone.utc),
+                    close_reason=str(exc.detail)[:250],
+                )
+            )
+            _audit(db, admin.id, "VNC_TUNNEL_FAILED", prof.name, f"target={target}:{port} err={exc.detail}")
+            db.commit()
+            raise
+        params["hostname"] = tunnel_info["guacd_target_host"]
+        params["port"] = str(tunnel_info["local_port"])
+
     try:
         guac = await create_guacamole_vnc_session(
             username=admin.username,
@@ -798,6 +1048,8 @@ async def connect_vnc_profile(
             timeout_seconds=prof.timeout_seconds,
         )
     except GuacamoleError as exc:
+        if tunnel_info:
+            await close_vnc_ssh_tunnel(session_uuid)
         db.add(
             VncSession(
                 session_uuid=session_uuid,
@@ -826,6 +1078,9 @@ async def connect_vnc_profile(
             target_port=port,
             user_id=admin.id,
             guacamole_connection_id=guac["connection_id"],
+            tunnel_id=tunnel_info["tunnel_id"] if tunnel_info else None,
+            tunnel_bind_host=tunnel_info["bind_host"] if tunnel_info else None,
+            tunnel_local_port=tunnel_info["local_port"] if tunnel_info else None,
             status="active",
             started_at=now,
         )
@@ -836,7 +1091,10 @@ async def connect_vnc_profile(
         admin.id,
         "VNC_SESSION_STARTED",
         prof.name,
-        f"session={session_uuid} target={target}:{port} server={prof.server_type}",
+        (
+            f"session={session_uuid} target={target}:{port} server={prof.server_type} "
+            f"ssh_tunneled={bool(tunnel_info)}"
+        ),
     )
     db.commit()
 
@@ -851,6 +1109,12 @@ async def connect_vnc_profile(
         "server_type": prof.server_type,
         "auth_mode": prof.auth_mode,
         "encryption_mode": prof.encryption_mode,
+        "ssh_tunneled": bool(tunnel_info),
+        "tunnel_endpoint": (
+            f"{tunnel_info['guacd_target_host']}:{tunnel_info['local_port']}"
+            if tunnel_info
+            else None
+        ),
         "color_depth": prof.color_depth,
         "read_only": prof.read_only,
         "clipboard_enabled": prof.clipboard_enabled,
@@ -860,12 +1124,13 @@ async def connect_vnc_profile(
 
 
 @router.get("/sessions")
-def list_vnc_sessions(
+async def list_vnc_sessions(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    await reap_abandoned_vnc_sessions(db)
     query = db.query(VncSession).filter(VncSession.user_id == admin.id)
     total = query.count()
     rows = (
@@ -900,6 +1165,7 @@ def list_vnc_sessions(
             ended = ended.replace(tzinfo=timezone.utc)
         duration = int(((ended or now) - started).total_seconds()) if started else 0
         host = host_map.get(s.host_id) if s.host_id is not None else None
+        active_t = get_active_vnc_tunnel_info(s.session_uuid)
         items.append(
             {
                 "session_uuid": s.session_uuid,
@@ -909,6 +1175,13 @@ def list_vnc_sessions(
                 "hostname": host.hostname if host else s.target_host,
                 "target_host": s.target_host,
                 "target_port": s.target_port,
+                "ssh_tunneled": bool(s.tunnel_id or active_t),
+                "tunnel_active": bool(active_t),
+                "tunnel_endpoint": (
+                    f"{s.tunnel_bind_host}:{s.tunnel_local_port}"
+                    if s.tunnel_bind_host and s.tunnel_local_port
+                    else None
+                ),
                 "status": s.status,
                 "started_at": s.started_at.isoformat() if s.started_at else None,
                 "ended_at": s.ended_at.isoformat() if s.ended_at else None,
@@ -932,20 +1205,24 @@ async def close_vnc_session(
         raise HTTPException(status_code=403, detail="Not authorized to close this VNC session")
 
     token_revoked = await revoke_guacamole_token(session_uuid)
+    tunnel_closed = await close_vnc_ssh_tunnel(session_uuid)
     if sess.status == "active":
         sess.status = "closed"
         sess.ended_at = datetime.now(timezone.utc)
+        sess.tunnel_id = None
+        sess.tunnel_local_port = None
         sess.close_reason = "Closed by administrator"
         _audit(
             db,
             admin.id,
             "VNC_SESSION_CLOSED",
             session_uuid,
-            f"Closed by administrator (token_revoked={token_revoked})",
+            f"Closed by administrator (token_revoked={token_revoked}, tunnel_closed={tunnel_closed})",
         )
         db.commit()
     return {
         "session_uuid": sess.session_uuid,
         "status": sess.status,
         "token_revoked": token_revoked,
+        "tunnel_closed": tunnel_closed,
     }

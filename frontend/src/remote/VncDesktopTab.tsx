@@ -29,6 +29,7 @@ import {
   formatDuration,
   formatRelativeTime,
   remoteApiFetch,
+  type SshProfile,
   type VncCandidateHost,
   type VncGatewayHealth,
   type VncProfile,
@@ -40,6 +41,8 @@ interface ActiveVncTab {
   profile: VncProfile;
   title: string;
   target: string;
+  sshTunneled: boolean;
+  tunnelEndpoint: string | null;
   clientUrl: string;
   expiresAt: string;
 }
@@ -47,6 +50,7 @@ interface ActiveVncTab {
 interface VncDesktopTabProps {
   hosts: VncCandidateHost[];
   profiles: VncProfile[];
+  sshProfiles?: SshProfile[];
   createTrigger?: number;
   launchProfile?: { profile: VncProfile; reqId: number } | null;
   onConsumeLaunchProfile?: () => void;
@@ -65,6 +69,7 @@ const SERVER_LABELS: Record<VncProfile["server_type"], string> = {
 export function VncDesktopTab({
   hosts,
   profiles,
+  sshProfiles = [],
   createTrigger = 0,
   launchProfile,
   onConsumeLaunchProfile,
@@ -99,6 +104,8 @@ export function VncDesktopTab({
   const [serverType, setServerType] = useState<VncProfile["server_type"]>("tigervnc");
   const [authMode, setAuthMode] = useState<VncProfile["auth_mode"]>("vnc_password");
   const [encryptionMode, setEncryptionMode] = useState<VncProfile["encryption_mode"]>("standard");
+  const [sshProfileId, setSshProfileId] = useState<number | "">("");
+  const [remoteVncHost, setRemoteVncHost] = useState("127.0.0.1");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [colorDepth, setColorDepth] = useState(24);
@@ -186,6 +193,8 @@ export function VncDesktopTab({
     setServerType("tigervnc");
     setAuthMode("vnc_password");
     setEncryptionMode("standard");
+    setSshProfileId("");
+    setRemoteVncHost("127.0.0.1");
     setUsername("");
     setPassword("");
     setColorDepth(24);
@@ -217,6 +226,8 @@ export function VncDesktopTab({
     setServerType(p.server_type);
     setAuthMode(p.auth_mode);
     setEncryptionMode(p.encryption_mode);
+    setSshProfileId(p.ssh_profile_id ?? "");
+    setRemoteVncHost(p.remote_vnc_host || "127.0.0.1");
     setUsername(p.username || "");
     setPassword("");
     setColorDepth(p.color_depth);
@@ -247,6 +258,9 @@ export function VncDesktopTab({
       server_type: serverType,
       auth_mode: authMode,
       encryption_mode: encryptionMode,
+      ssh_profile_id: encryptionMode === "ssh_tunnel" && sshProfileId !== "" ? Number(sshProfileId) : null,
+      clear_ssh_profile: encryptionMode !== "ssh_tunnel" || sshProfileId === "",
+      remote_vnc_host: remoteVncHost.trim() || "127.0.0.1",
       username: authMode === "username_password" ? username.trim() || null : null,
       color_depth: colorDepth,
       compress_level: compressLevel,
@@ -305,6 +319,13 @@ export function VncDesktopTab({
 
   const handleConnect = useCallback(
     async (p: VncProfile) => {
+      // Reuse already-open tab to avoid duplicate sessions.
+      const existingTab = activeTabsRef.current.find((t) => t.profile.id === p.id);
+      if (existingTab) {
+        setActiveTabUuid(existingTab.sessionUuid);
+        setShowProfilesWhileActive(false);
+        return;
+      }
       setBusyId(`conn-${p.id}`);
       setNotice(null);
       try {
@@ -313,6 +334,8 @@ export function VncDesktopTab({
           profile_name: string;
           target_host: string;
           target_port: number;
+          ssh_tunneled?: boolean;
+          tunnel_endpoint?: string | null;
           client_url: string;
           expires_at: string;
         }>(`/api/vnc/profiles/${p.id}/connect`, { method: "POST" });
@@ -322,6 +345,8 @@ export function VncDesktopTab({
           profile: p,
           title: res.profile_name,
           target: `${res.target_host}:${res.target_port}`,
+          sshTunneled: Boolean(res.ssh_tunneled),
+          tunnelEndpoint: res.tunnel_endpoint || null,
           clientUrl: res.client_url,
           expiresAt: res.expires_at,
         };
@@ -348,7 +373,17 @@ export function VncDesktopTab({
   }, [launchProfile, handleConnect, onConsumeLaunchProfile]);
 
   const handleCloseTab = async (tab: ActiveVncTab) => {
-    await remoteApiFetch(`/api/vnc/sessions/${tab.sessionUuid}/close`, { method: "POST" }).catch(() => {});
+    try {
+      const res = await remoteApiFetch<{ token_revoked?: boolean; tunnel_closed?: boolean }>(
+        `/api/vnc/sessions/${tab.sessionUuid}/close`,
+        { method: "POST" }
+      );
+      if (tab.sshTunneled && res?.tunnel_closed) {
+        setNotice({ type: "ok", text: `Disconnected "${tab.title}" and closed SSH tunnel cleanly.` });
+      }
+    } catch {
+      // session may already be closed
+    }
     setActiveTabs((prev) => {
       const next = prev.filter((t) => t.sessionUuid !== tab.sessionUuid);
       if (activeTabUuid === tab.sessionUuid) {
@@ -522,6 +557,14 @@ export function VncDesktopTab({
                 <span className="hidden md:inline text-slate-400 font-mono">
                   {activeTab.target} • {SERVER_LABELS[activeTab.profile.server_type]}
                 </span>
+                {activeTab.sshTunneled && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"
+                    title={activeTab.tunnelEndpoint ? `SSH tunnel endpoint: ${activeTab.tunnelEndpoint}` : "SSH tunnel active"}
+                  >
+                    <Lock size={11} /> SSH Tunnel
+                  </span>
+                )}
                 <span
                   className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-slate-300"
                   title="Clipboard sync setting for this session"
@@ -682,8 +725,12 @@ export function VncDesktopTab({
                           <div className="flex items-center gap-2.5">
                             <button
                               onClick={async () => {
-                                await remoteApiFetch(`/api/vnc/profiles/${p.id}/favorite`, { method: "POST" });
-                                await onRefresh();
+                                try {
+                                  await remoteApiFetch(`/api/vnc/profiles/${p.id}/favorite`, { method: "POST" });
+                                  await onRefresh();
+                                } catch (err: any) {
+                                  setNotice({ type: "err", text: err.message });
+                                }
                               }}
                               className={p.is_favorite ? "text-amber-400" : "text-slate-600 hover:text-amber-400"}
                             >
@@ -728,7 +775,10 @@ export function VncDesktopTab({
                               }`}
                             >
                               {p.encryption_mode === "ssh_tunnel" ? (
-                                <><Lock size={12} /> SSH Tunnel</>
+                                <>
+                                  <Lock size={12} />{" "}
+                                  {p.ssh_profile_name ? `SSH Tunnel (${p.ssh_profile_name})` : "SSH Tunnel"}
+                                </>
                               ) : p.encryption_mode === "tls_required" ? (
                                 <><Lock size={12} /> TLS Required</>
                               ) : (
@@ -778,8 +828,12 @@ export function VncDesktopTab({
                             </button>
                             <button
                               onClick={async () => {
-                                await remoteApiFetch(`/api/vnc/profiles/${p.id}/duplicate`, { method: "POST" });
-                                await onRefresh();
+                                try {
+                                  await remoteApiFetch(`/api/vnc/profiles/${p.id}/duplicate`, { method: "POST" });
+                                  await onRefresh();
+                                } catch (err: any) {
+                                  setNotice({ type: "err", text: err.message });
+                                }
                               }}
                               title="Duplicate"
                               className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
@@ -1027,6 +1081,38 @@ export function VncDesktopTab({
               </div>
             </div>
 
+            {encryptionMode === "ssh_tunnel" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/25">
+                <div className="sm:col-span-2 text-[11px] text-emerald-200">
+                  For localhost-only VNC servers (like Kali TigerVNC <code className="font-mono">:1</code> on <code className="font-mono">127.0.0.1:5901</code>), pick a pinned SSH profile below and NexusOps will establish and clean up the SSH tunnel automatically for <code className="font-mono">guacd</code>.
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1 font-medium">SSH Tunnel Profile</label>
+                  <select
+                    value={sshProfileId}
+                    onChange={(e) => setSshProfileId(e.target.value ? Number(e.target.value) : "")}
+                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  >
+                    <option value="">None (manual loopback tunnel)</option>
+                    {sshProfiles.map((sp) => (
+                      <option key={sp.id} value={sp.id}>
+                        {sp.name} — {sp.ssh_username}@{sp.ip_address || sp.hostname}:{sp.ssh_port}
+                        {sp.fingerprint_verified ? " (pinned)" : " (unpinned)"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1 font-medium">Remote VNC Bind Host</label>
+                  <input
+                    value={remoteVncHost}
+                    onChange={(e) => setRemoteVncHost(e.target.value)}
+                    placeholder="127.0.0.1"
+                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white font-mono"
+                  />
+                </div>
+              </div>
+            )}
             {encryptionMode === "standard" && (
               <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]">
                 Standard RFB authentication is not strongly encrypted. For untrusted networks, forward VNC through an SSH Tunnel (127.0.0.1) and choose SSH Tunnel mode.
@@ -1061,9 +1147,13 @@ export function VncDesktopTab({
               <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
               <button
                 onClick={async () => {
-                  await remoteApiFetch(`/api/vnc/profiles/${deleteTarget.id}`, { method: "DELETE" });
-                  setDeleteTarget(null);
-                  await onRefresh();
+                  try {
+                    await remoteApiFetch(`/api/vnc/profiles/${deleteTarget.id}`, { method: "DELETE" });
+                    setDeleteTarget(null);
+                    await onRefresh();
+                  } catch (err: any) {
+                    setNotice({ type: "err", text: err.message });
+                  }
                 }}
                 className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold"
               >

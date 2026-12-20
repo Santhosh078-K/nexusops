@@ -321,6 +321,9 @@ def recover_stale_remote_access_state(db: Session) -> dict:
         .update(
             {
                 "status": "closed",
+                "tunnel_id": None,
+                "tunnel_bind_host": None,
+                "tunnel_local_port": None,
                 "ended_at": now,
                 "close_reason": "Closed during server restart",
             },

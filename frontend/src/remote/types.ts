@@ -225,6 +225,10 @@ export interface VncProfile {
   server_type: "tigervnc" | "tightvnc" | "realvnc" | "ultravnc" | "other";
   auth_mode: "vnc_password" | "username_password" | "none";
   encryption_mode: "standard" | "ssh_tunnel" | "tls_required";
+  ssh_profile_id: number | null;
+  ssh_profile_name: string | null;
+  ssh_fingerprint_verified: boolean;
+  remote_vnc_host: string;
   username: string | null;
   has_username: boolean;
   has_password: boolean;
@@ -249,6 +253,9 @@ export interface VncSessionRecord {
   hostname: string;
   target_host: string;
   target_port: number;
+  ssh_tunneled?: boolean;
+  tunnel_active?: boolean;
+  tunnel_endpoint?: string | null;
   status: string;
   started_at: string | null;
   ended_at: string | null;
