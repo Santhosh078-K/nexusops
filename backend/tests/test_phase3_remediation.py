@@ -51,14 +51,9 @@ def test_playbook_approval_and_content_hash_enforcement():
     )
     assert ex1.status_code == 403
 
-    # Approve, but unvalidated -> 400
-    client.post(f"/api/playbooks/{pb_id}/approve", headers=headers)
-    ex2 = client.post(
-        f"/api/playbooks/{pb_id}/execute",
-        json={"host_ids": [host_id], "confirm_execution": True},
-        headers=headers,
-    )
-    assert ex2.status_code == 400
+    # Approve before validation -> 400 (cannot bypass syntax-check)
+    app_unval = client.post(f"/api/playbooks/{pb_id}/approve", headers=headers)
+    assert app_unval.status_code == 400
 
     # Validate (mocked) -> valid
     mock_proc = MagicMock(returncode=0, stdout="ok", stderr="")
@@ -66,6 +61,22 @@ def test_playbook_approval_and_content_hash_enforcement():
         sc = client.post(f"/api/playbooks/{pb_id}/syntax-check", headers=headers)
         assert sc.status_code == 200
         assert sc.json()["validation_status"] == "valid"
+
+    # Approve after validation -> 200
+    app_ok = client.post(f"/api/playbooks/{pb_id}/approve", headers=headers)
+    assert app_ok.status_code == 200
+    assert app_ok.json()["approved"] is True
+
+    # Modify file directly on disk after approval -> execute rejects stale hash with 400
+    from app.services.playbook_service import resolve_playbook_path
+    resolved = resolve_playbook_path("audits/remediation_test_pb.yml", must_exist=True)
+    resolved.write_text("---\n- name: Test\n  hosts: all\n  tasks:\n    - debug: msg=v1-drifted\n", encoding="utf-8")
+    ex2 = client.post(
+        f"/api/playbooks/{pb_id}/execute",
+        json={"host_ids": [host_id], "confirm_execution": True},
+        headers=headers,
+    )
+    assert ex2.status_code == 400
 
     # Modify content -> creates version snapshot & resets approved/validation_status
     upd = client.put(
