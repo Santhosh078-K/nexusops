@@ -24,6 +24,7 @@ import { ArchitecturePage } from "./public/pages/ArchitecturePage";
 import { DocumentationPage } from "./public/pages/DocumentationPage";
 import { AboutPage } from "./public/pages/AboutPage";
 import { usePathname } from "./public/usePublicRoute";
+import { ToastProvider } from "./components/glass";
 import { clearToken, fetchMe, getToken } from "./services/api";
 import type { User } from "./types";
 
@@ -152,59 +153,61 @@ export function App() {
   }
 
   return (
-    <AppLayout
-      user={user}
-      activeSection={activeSection}
-      onSelectSection={setActiveSection}
-      onGlobalSearch={(q) => {
-        setGlobalSearch(q);
-        setActiveSection("inventory");
-      }}
-      onLogout={handleLogout}
-    >
-      {activeSection === "dashboard" && (
-        <DashboardPage
-          username={user.username}
-          onNavigate={setActiveSection}
-          onQuickOnboard={(os) => {
-            setOnboardingOs(os);
-            setActiveSection("onboarding");
-          }}
-          onAskAi={(prompt) => {
-            setAiInitialPrompt(prompt);
-            setActiveSection("ai");
-          }}
-        />
-      )}
-      {activeSection === "inventory" && <InventoryPage initialSearch={globalSearch} />}
-      {activeSection === "playbooks" && <PlaybooksPage user={user} />}
-      {activeSection === "studio" && <PlaybookStudioPage />}
-      {activeSection === "recommendations" && <RecommendationsPage />}
-      {activeSection === "deployments" && <SoftwarePage user={user} />}
-      {activeSection === "reports" && <ReportsPage />}
-      {activeSection === "jobs" && <JobsPage user={user} initialTab="jobs" />}
-      {activeSection === "schedules" && <JobsPage user={user} initialTab="schedules" />}
-      {activeSection === "users" && <UsersPage />}
-      {activeSection === "audit" && <AuditPage />}
-      {activeSection === "settings" && <SettingsPage />}
-      {activeSection === "monitoring" && <MonitoringPage user={user} />}
-      {activeSection === "onboarding" && <OnboardingPage initialOs={onboardingOs} />}
-      {activeSection === "ai" && <AiAssistantPage initialPrompt={aiInitialPrompt} />}
-      {(activeSection === "remote" || activeSection === "terminal") && (
-        <RemoteAccessPage initialSection="ssh" />
-      )}
-      {activeSection === "rdp" && <RemoteAccessPage initialSection="rdp" />}
-      {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && activeSection !== "users" && activeSection !== "audit" && activeSection !== "settings" && activeSection !== "monitoring" && activeSection !== "onboarding" && activeSection !== "ai" && activeSection !== "remote" && activeSection !== "terminal" && activeSection !== "rdp" && (
-        <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center">
-          <h3 className="text-lg font-semibold text-white capitalize mb-2">
-            {activeSection} Module
-          </h3>
-          <p className="text-sm text-slate-400">
-            This module is scheduled for the upcoming implementation phase.
-          </p>
-        </div>
-      )}
-    </AppLayout>
+    <ToastProvider>
+      <AppLayout
+        user={user}
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        onGlobalSearch={(q) => {
+          setGlobalSearch(q);
+          setActiveSection("inventory");
+        }}
+        onLogout={handleLogout}
+      >
+        {activeSection === "dashboard" && (
+          <DashboardPage
+            username={user.username}
+            onNavigate={setActiveSection}
+            onQuickOnboard={(os) => {
+              setOnboardingOs(os);
+              setActiveSection("onboarding");
+            }}
+            onAskAi={(prompt) => {
+              setAiInitialPrompt(prompt);
+              setActiveSection("ai");
+            }}
+          />
+        )}
+        {activeSection === "inventory" && <InventoryPage initialSearch={globalSearch} />}
+        {activeSection === "playbooks" && <PlaybooksPage user={user} />}
+        {activeSection === "studio" && <PlaybookStudioPage />}
+        {activeSection === "recommendations" && <RecommendationsPage />}
+        {activeSection === "deployments" && <SoftwarePage user={user} />}
+        {activeSection === "reports" && <ReportsPage />}
+        {activeSection === "jobs" && <JobsPage user={user} initialTab="jobs" />}
+        {activeSection === "schedules" && <JobsPage user={user} initialTab="schedules" />}
+        {activeSection === "users" && <UsersPage />}
+        {activeSection === "audit" && <AuditPage />}
+        {activeSection === "settings" && <SettingsPage />}
+        {activeSection === "monitoring" && <MonitoringPage user={user} />}
+        {activeSection === "onboarding" && <OnboardingPage initialOs={onboardingOs} />}
+        {activeSection === "ai" && <AiAssistantPage initialPrompt={aiInitialPrompt} />}
+        {(activeSection === "remote" || activeSection === "terminal") && (
+          <RemoteAccessPage initialSection="ssh" />
+        )}
+        {activeSection === "rdp" && <RemoteAccessPage initialSection="rdp" />}
+        {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && activeSection !== "users" && activeSection !== "audit" && activeSection !== "settings" && activeSection !== "monitoring" && activeSection !== "onboarding" && activeSection !== "ai" && activeSection !== "remote" && activeSection !== "terminal" && activeSection !== "rdp" && (
+          <div className="glass-panel p-8 rounded-2xl text-center">
+            <h3 className="text-lg font-semibold text-white capitalize mb-2">
+              {activeSection} Module
+            </h3>
+            <p className="text-sm text-slate-400">
+              This module is scheduled for the upcoming implementation phase.
+            </p>
+          </div>
+        )}
+      </AppLayout>
+    </ToastProvider>
   );
 }
 

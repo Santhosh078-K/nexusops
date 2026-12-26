@@ -1,22 +1,79 @@
 @import "tailwindcss";
 
+:root,
+html.dark {
+  --nexus-bg: #040816;
+  --nexus-bg-deep: #020612;
+  --nexus-surface: rgba(13, 22, 46, 0.56);
+  --nexus-surface-strong: rgba(11, 19, 41, 0.78);
+  --nexus-surface-hover: rgba(23, 37, 74, 0.68);
+  --nexus-border: rgba(148, 179, 255, 0.14);
+  --nexus-border-strong: rgba(125, 211, 252, 0.28);
+  --nexus-text: #f1f5f9;
+  --nexus-text-muted: #94a3b8;
+  --nexus-text-subtle: #64748b;
+  --nexus-accent-cyan: #22d3ee;
+  --nexus-accent-blue: #3b82f6;
+  --nexus-accent-violet: #8b5cf6;
+  --nexus-shadow: 0 18px 48px -20px rgba(2, 6, 23, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --nexus-glow-blue: 0 0 28px -8px rgba(59, 130, 246, 0.45);
+  --nexus-glow-violet: 0 0 32px -10px rgba(139, 92, 246, 0.45);
+}
+
+html.light {
+  --nexus-bg: #eef2ff;
+  --nexus-bg-deep: #e2e8f0;
+  --nexus-surface: rgba(255, 255, 255, 0.76);
+  --nexus-surface-strong: rgba(255, 255, 255, 0.92);
+  --nexus-surface-hover: rgba(241, 245, 249, 0.95);
+  --nexus-border: rgba(15, 23, 42, 0.12);
+  --nexus-border-strong: rgba(37, 99, 235, 0.35);
+  --nexus-text: #0f172a;
+  --nexus-text-muted: #475569;
+  --nexus-text-subtle: #64748b;
+  --nexus-shadow: 0 12px 32px -18px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
+    font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
 
   body {
-    background-color: #050a18;
-    color: #e2e8f0;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: var(--nexus-bg);
+    color: var(--nexus-text);
     overflow-x: hidden;
+    transition: background-color 220ms ease, color 220ms ease;
   }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(100, 116, 139, 0.4) transparent;
+  }
+}
+
+/* Ambient Canvas Backgrounds */
+.nexus-app-canvas {
+  background:
+    radial-gradient(62% 52% at 62% -4%, rgba(109, 40, 217, 0.32), transparent 68%),
+    radial-gradient(48% 44% at 12% 18%, rgba(14, 165, 233, 0.22), transparent 66%),
+    radial-gradient(50% 42% at 88% 82%, rgba(37, 99, 235, 0.24), transparent 70%),
+    radial-gradient(44% 38% at 18% 92%, rgba(139, 92, 246, 0.24), transparent 70%),
+    linear-gradient(155deg, #04091a 0%, #071026 48%, #040814 100%);
+}
+
+html.light .nexus-app-canvas {
+  background:
+    radial-gradient(60% 48% at 72% 0%, rgba(139, 92, 246, 0.14), transparent 68%),
+    radial-gradient(48% 44% at 10% 18%, rgba(14, 165, 233, 0.14), transparent 66%),
+    linear-gradient(155deg, #f8fafc 0%, #eef2ff 50%, #e0e7ff 100%);
 }
 
 .nexus-grid-bg {
   background-image:
-    linear-gradient(rgba(59, 130, 246, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(59, 130, 246, 0.06) 1px, transparent 1px);
+    linear-gradient(rgba(125, 160, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125, 160, 255, 0.055) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 
@@ -25,4 +82,131 @@
     radial-gradient(circle at 72% 30%, rgba(37, 99, 235, 0.24), transparent 42%),
     radial-gradient(circle at 86% 62%, rgba(124, 58, 237, 0.16), transparent 36%),
     radial-gradient(circle at 18% 20%, rgba(14, 165, 233, 0.12), transparent 34%);
+}
+
+/* Glassmorphism Surfaces */
+.glass-panel {
+  background: var(--nexus-surface);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--nexus-border);
+  box-shadow: var(--nexus-shadow);
+}
+
+.glass-panel-strong {
+  background: var(--nexus-surface-strong);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid var(--nexus-border);
+  box-shadow: var(--nexus-shadow);
+}
+
+.glass-card-interactive {
+  transition: transform 180ms ease, border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.glass-card-interactive:hover {
+  background: var(--nexus-surface-hover);
+  border-color: var(--nexus-border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--nexus-shadow), 0 0 24px -12px rgba(56, 189, 248, 0.35);
+}
+
+.glass-pill-active {
+  background: linear-gradient(95deg, rgba(56, 189, 248, 0.85) 0%, rgba(59, 130, 246, 0.88) 46%, rgba(139, 92, 246, 0.82) 100%);
+  box-shadow:
+    0 6px 24px -8px rgba(59, 130, 246, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.glass-input {
+  background: rgba(6, 12, 28, 0.58);
+  border: 1px solid var(--nexus-border);
+  color: var(--nexus-text);
+  backdrop-filter: blur(12px);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+html.light .glass-input {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.glass-input:focus {
+  outline: none;
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+}
+
+/* Smooth page enter animation */
+@keyframes nexusFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nexus-page-enter {
+  animation: nexusFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Skeleton shimmer */
+@keyframes nexusShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.glass-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.08) 25%,
+    rgba(148, 163, 184, 0.18) 50%,
+    rgba(148, 163, 184, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: nexusShimmer 1.4s ease-in-out infinite;
+}
+
+/* Consistent glass elevation for existing module panels/tables */
+html.dark .nexus-module-surface .bg-\[\#0b1324\],
+html.dark .nexus-module-surface .bg-\[\#0a1120\] {
+  background-color: rgba(13, 22, 46, 0.58) !important;
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border-color: rgba(148, 179, 255, 0.14);
+  box-shadow: 0 14px 36px -22px rgba(2, 6, 23, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+html.dark .nexus-module-surface .bg-\[\#070d19\] {
+  background-color: rgba(6, 12, 28, 0.55) !important;
+  border-color: rgba(148, 179, 255, 0.12);
+}
+
+/* Light theme surface adaptation for existing module pages */
+html.light .nexus-module-surface .bg-\[\#0b1324\],
+html.light .nexus-module-surface .bg-\[\#0a1120\] {
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 10px 28px -18px rgba(15, 23, 42, 0.16);
+}
+
+html.light .nexus-module-surface .text-white {
+  color: #0f172a !important;
+}
+
+html.light .nexus-module-surface .text-slate-200,
+html.light .nexus-module-surface .text-slate-300 {
+  color: #334155 !important;
+}
+
+html.light .nexus-module-surface .text-slate-400 {
+  color: #475569 !important;
 }
