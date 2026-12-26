@@ -31,6 +31,12 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
     try:
+        from app.services.guacamole_service import retry_pending_guacamole_revocations
+
+        await retry_pending_guacamole_revocations()
+    except Exception:
+        pass
+    try:
         yield
     finally:
         from app.services.guacamole_service import clear_active_rdp_tokens

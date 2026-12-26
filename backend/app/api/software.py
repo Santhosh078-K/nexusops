@@ -385,6 +385,9 @@ def retry_failed_hosts(
             r.error_message = None
 
     dep.status = "queued"
+    dep.completed_at = None
+    dep.locked_by = None
+    dep.locked_at = None
     _audit(
         db,
         user.id,
@@ -415,6 +418,9 @@ def cancel_deployment(
 
     request_deployment_cancel(dep.id)
     dep.status = "cancelled"
+    dep.completed_at = datetime.now(timezone.utc)
+    dep.locked_by = None
+    dep.locked_at = None
     for r in dep.results:
         if r.status in {"queued", "running"}:
             r.status = "cancelled"

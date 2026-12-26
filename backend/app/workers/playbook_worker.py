@@ -7,7 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
-from app.core.worker_id import build_job_lock_owner, is_owned_by_worker
+from app.core.worker_id import (
+    LeaseHeartbeat,
+    build_job_lock_owner,
+    is_owned_by_worker,
+)
 from app.models.models import InventoryGroup, InventoryHost, Job, JobResult, Playbook, User
 from app.services.playbook_service import execute_playbook
 
@@ -159,9 +163,8 @@ def run_playbook_job_async(
 ) -> None:
     db: Session = SessionLocal()
     cancel_ev = threading.Event()
+    registered_cancel = False
     worker_id = build_job_lock_owner("playbook")
-    with _events_lock:
-        _cancel_events[job_id] = cancel_ev
     try:
         now = datetime.now(timezone.utc)
         claimed = (
@@ -181,6 +184,10 @@ def run_playbook_job_async(
         if claimed == 0:
             return
 
+        with _events_lock:
+            _cancel_events[job_id] = cancel_ev
+            registered_cancel = True
+
         job = db.query(Job).filter(Job.id == job_id).first()
         pb = db.query(Playbook).filter(Playbook.id == playbook_id).first()
         user = db.query(User).filter(User.id == user_id).first()
@@ -190,27 +197,36 @@ def run_playbook_job_async(
             .all()
         )
         if not job or not pb or not user or not hosts:
-            if job and job.status != "cancelled":
+            if job and job.status != "cancelled" and job.locked_by == worker_id:
                 job.status = "failed"
                 job.completed_at = datetime.now(timezone.utc)
                 db.commit()
             return
 
-        execute_playbook(
-            db=db,
-            playbook=pb,
-            hosts=hosts,
-            user=user,
-            check_mode=check_mode,
-            forks=forks,
-            extra_vars=extra_vars,
-            existing_job=job,
-            cancel_event=cancel_ev,
-        )
+        with LeaseHeartbeat(Job, job_id, worker_id, interval_seconds=30.0):
+            execute_playbook(
+                db=db,
+                playbook=pb,
+                hosts=hosts,
+                user=user,
+                check_mode=check_mode,
+                forks=forks,
+                extra_vars=extra_vars,
+                existing_job=job,
+                cancel_event=cancel_ev,
+            )
     except Exception:
         db.rollback()
-        current = db.query(Job).filter(Job.id == job_id).first()
-        if current and current.status != "cancelled":
+        current = (
+            db.query(Job)
+            .filter(
+                Job.id == job_id,
+                Job.locked_by == worker_id,
+                Job.status != "cancelled",
+            )
+            .first()
+        )
+        if current:
             current.status = "failed"
             current.completed_at = datetime.now(timezone.utc)
             db.commit()
@@ -222,8 +238,10 @@ def run_playbook_job_async(
             db.commit()
         except Exception:
             db.rollback()
-        with _events_lock:
-            _cancel_events.pop(job_id, None)
+        if registered_cancel:
+            with _events_lock:
+                if _cancel_events.get(job_id) is cancel_ev:
+                    _cancel_events.pop(job_id, None)
         db.close()
 
 

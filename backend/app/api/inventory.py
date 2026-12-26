@@ -400,6 +400,8 @@ def cancel_connectivity_job(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Job is already {job.status}")
     job.status = "cancelled"
     job.completed_at = datetime.now(timezone.utc)
+    job.locked_by = None
+    job.locked_at = None
     db.commit()
     db.refresh(job)
     return ConnectivityJobOut(

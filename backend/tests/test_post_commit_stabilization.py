@@ -724,3 +724,273 @@ async def test_guacamole_token_revocation_retries_when_gateway_recovers():
         summary = await guacamole_service.retry_pending_guacamole_revocations()
         assert summary == {"attempted": 1, "revoked": 1, "remaining": 0}
         assert guacamole_service.is_token_revocation_pending(session_uuid) is False
+
+
+def test_lease_heartbeat_renews_only_owned_running_job():
+    from app.core.worker_id import LeaseHeartbeat
+
+    suffix = uuid.uuid4().hex[:6]
+    owner = f"hb-worker-{suffix}:connectivity:1"
+    old_ts = datetime.now(timezone.utc) - timedelta(minutes=8)
+
+    db = SessionLocal()
+    try:
+        h = InventoryHost(
+            hostname=f"hb-host-{suffix}",
+            ip_address="10.92.4.1",
+            operating_system="Ubuntu 24.04",
+            connection_type="ssh",
+            is_active=True,
+        )
+        db.add(h)
+        db.flush()
+        job = ConnectivityJob(
+            host_id=h.id,
+            status="running",
+            started_at=old_ts,
+            locked_by=owner,
+            locked_at=old_ts,
+        )
+        db.add(job)
+        db.commit()
+        h_id, job_id = h.id, job.id
+    finally:
+        db.close()
+
+    try:
+        hb = LeaseHeartbeat(ConnectivityJob, job_id, owner, interval_seconds=10.0)
+        assert hb.renew_once() is True
+
+        db = SessionLocal()
+        try:
+            refreshed = db.get(ConnectivityJob, job_id)
+            refreshed_ts = refreshed.locked_at
+            if refreshed_ts.tzinfo is None:
+                refreshed_ts = refreshed_ts.replace(tzinfo=timezone.utc)
+            assert refreshed_ts > old_ts
+        finally:
+            db.close()
+
+        # Wrong owner must NOT be able to renew the lease
+        wrong_hb = LeaseHeartbeat(ConnectivityJob, job_id, "other-worker:connectivity:99", interval_seconds=10.0)
+        assert wrong_hb.renew_once() is False
+
+        # Cancelled job must NOT be renewed
+        db = SessionLocal()
+        try:
+            j = db.get(ConnectivityJob, job_id)
+            j.status = "cancelled"
+            db.commit()
+        finally:
+            db.close()
+        assert hb.renew_once() is False
+    finally:
+        db = SessionLocal()
+        try:
+            db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).delete()
+            db.query(InventoryHost).filter(InventoryHost.id == h_id).delete()
+            db.commit()
+        finally:
+            db.close()
+
+
+def test_connectivity_worker_does_not_overwrite_cancelled_job():
+    from app.workers.connectivity_worker import run_connectivity_job
+
+    suffix = uuid.uuid4().hex[:6]
+    db = SessionLocal()
+    try:
+        h = InventoryHost(
+            hostname=f"cancel-host-{suffix}",
+            ip_address="10.92.4.2",
+            operating_system="Ubuntu 24.04",
+            connection_type="ssh",
+            is_active=True,
+        )
+        db.add(h)
+        db.flush()
+        job = ConnectivityJob(host_id=h.id, status="queued")
+        db.add(job)
+        db.commit()
+        h_id, job_id = h.id, job.id
+    finally:
+        db.close()
+
+    def _fake_connectivity_cancel(_host):
+        # Simulate user cancelling the job while connectivity check is in flight
+        inner_db = SessionLocal()
+        try:
+            j = inner_db.get(ConnectivityJob, job_id)
+            j.status = "cancelled"
+            j.locked_by = None
+            j.locked_at = None
+            j.completed_at = datetime.now(timezone.utc)
+            inner_db.commit()
+        finally:
+            inner_db.close()
+        return {
+            "status": "online",
+            "checked_at": datetime.now(timezone.utc),
+            "message": "ok",
+            "latency_ms": 5,
+        }
+
+    try:
+        with patch("app.workers.connectivity_worker.test_host_connectivity", side_effect=_fake_connectivity_cancel):
+            run_connectivity_job(job_id)
+
+        db = SessionLocal()
+        try:
+            after = db.get(ConnectivityJob, job_id)
+            assert after.status == "cancelled"
+            assert after.locked_by is None
+            assert after.locked_at is None
+        finally:
+            db.close()
+    finally:
+        db = SessionLocal()
+        try:
+            db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).delete()
+            db.query(InventoryHost).filter(InventoryHost.id == h_id).delete()
+            db.commit()
+        finally:
+            db.close()
+
+
+def test_software_deployment_retry_clears_stale_lock_and_completed_at(client: TestClient):
+    headers, admin_id = _headers()
+    suffix = uuid.uuid4().hex[:6]
+    db = SessionLocal()
+    try:
+        dep = SoftwareDeployment(
+            package_name="curl",
+            package_version="8.0",
+            target_os="linux",
+            install_mode="install",
+            target_hosts=f'["retry-host-{suffix}"]',
+            status="failed",
+            started_by=admin_id,
+            locked_by="stale-worker:deployment:1",
+            locked_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(timezone.utc),
+        )
+        db.add(dep)
+        db.flush()
+        db.add(
+            SoftwareDeploymentResult(
+                deployment_id=dep.id,
+                hostname=f"retry-host-{suffix}",
+                status="failed",
+                verification_status="failed",
+                error_message="boom",
+            )
+        )
+        db.commit()
+        dep_id = dep.id
+    finally:
+        db.close()
+
+    try:
+        with patch("app.api.software.launch_deployment_thread"):
+            res = client.post(f"/api/software/deployments/{dep_id}/retry", headers=headers)
+            assert res.status_code == 200
+
+        db = SessionLocal()
+        try:
+            after = db.get(SoftwareDeployment, dep_id)
+            assert after.status == "queued"
+            assert after.locked_by is None
+            assert after.locked_at is None
+            assert after.completed_at is None
+        finally:
+            db.close()
+    finally:
+        db = SessionLocal()
+        try:
+            db.query(SoftwareDeployment).filter(SoftwareDeployment.id == dep_id).delete()
+            db.commit()
+        finally:
+            db.close()
+
+
+@pytest.mark.anyio
+async def test_durable_encrypted_guacamole_revocation_survives_restart_and_serializes():
+    import asyncio
+    from cryptography.fernet import Fernet
+    from app.models.models import PendingTokenRevocation
+
+    guacamole_service.clear_active_rdp_tokens()
+    session_uuid = f"dur-sess-{uuid.uuid4().hex[:6]}"
+    raw_token = f"secret-raw-guac-token-{uuid.uuid4().hex}"
+    guacamole_service._ACTIVE_RDP_TOKENS[session_uuid] = raw_token
+    guacamole_service._ACTIVE_TOKEN_PROTOCOLS[session_uuid] = "vnc"
+
+    fernet_key = Fernet.generate_key().decode("ascii")
+    fake_settings = MagicMock()
+    fake_settings.GUACAMOLE_URL = "http://guac.local/guacamole"
+    fake_settings.GUACAMOLE_VERIFY_TLS = True
+    fake_settings.GUACAMOLE_TIMEOUT_SECONDS = 5
+
+    failing_client = MagicMock()
+    failing_client.__aenter__ = AsyncMock(return_value=failing_client)
+    failing_client.__aexit__ = AsyncMock(return_value=False)
+    failing_client.delete = AsyncMock(side_effect=httpx.ConnectError("gateway down"))
+
+    try:
+        with (
+            patch.dict("os.environ", {"CREDENTIAL_ENCRYPTION_KEY": fernet_key}),
+            patch("app.services.guacamole_service.get_settings", return_value=fake_settings),
+            patch("app.services.guacamole_service.httpx.AsyncClient", return_value=failing_client),
+        ):
+            assert await guacamole_service.revoke_guacamole_token(session_uuid) is False
+
+        # Verify encrypted persistence without plaintext token in DB
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(PendingTokenRevocation)
+                .filter(PendingTokenRevocation.session_uuid == session_uuid)
+                .first()
+            )
+            assert row is not None
+            assert row.protocol == "vnc"
+            assert raw_token not in row.encrypted_token
+            assert raw_token not in (row.last_error or "")
+        finally:
+            db.close()
+
+        # Simulate process restart: wipe all in-memory token dicts
+        guacamole_service._ACTIVE_RDP_TOKENS.clear()
+        guacamole_service._ACTIVE_TOKEN_PROTOCOLS.clear()
+        guacamole_service._PENDING_REVOCATIONS.clear()
+        assert guacamole_service.is_token_revocation_pending(session_uuid) is True
+
+        # Concurrent revocation attempts when gateway recovers must send only ONE DELETE
+        ok_resp = MagicMock(status_code=204)
+        ok_client = MagicMock()
+        ok_client.__aenter__ = AsyncMock(return_value=ok_client)
+        ok_client.__aexit__ = AsyncMock(return_value=False)
+        ok_client.delete = AsyncMock(return_value=ok_resp)
+
+        with (
+            patch.dict("os.environ", {"CREDENTIAL_ENCRYPTION_KEY": fernet_key}),
+            patch("app.services.guacamole_service.get_settings", return_value=fake_settings),
+            patch("app.services.guacamole_service.httpx.AsyncClient", return_value=ok_client),
+        ):
+            r1, r2 = await asyncio.gather(
+                guacamole_service.revoke_guacamole_token(session_uuid),
+                guacamole_service.revoke_guacamole_token(session_uuid),
+            )
+            assert r1 is True
+            assert r2 is False
+            assert ok_client.delete.await_count == 1
+            assert guacamole_service.is_token_revocation_pending(session_uuid) is False
+    finally:
+        db = SessionLocal()
+        try:
+            db.query(PendingTokenRevocation).filter(
+                PendingTokenRevocation.session_uuid == session_uuid
+            ).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()

@@ -8,7 +8,11 @@ import ansible_runner
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
-from app.core.worker_id import build_job_lock_owner, is_owned_by_worker
+from app.core.worker_id import (
+    LeaseHeartbeat,
+    build_job_lock_owner,
+    is_owned_by_worker,
+)
 from app.models.models import (
     InventoryHost,
     SoftwareDeployment,
@@ -22,6 +26,7 @@ settings = get_settings()
 
 # Track cancellation flags per deployment ID
 _CANCEL_FLAGS: Dict[int, threading.Event] = {}
+_CANCEL_LOCK = threading.Lock()
 _PLAYBOOK_DIR = Path(__file__).resolve().parents[3] / "ansible" / "playbooks" / "software"
 
 _LINUX_VERIFY_TASK = "Verify package installation via dpkg-query"
@@ -94,9 +99,10 @@ def recover_stale_deployments(
 
 
 def request_deployment_cancel(deployment_id: int) -> None:
-    flag = _CANCEL_FLAGS.get(deployment_id)
-    if flag:
-        flag.set()
+    with _CANCEL_LOCK:
+        flag = _CANCEL_FLAGS.get(deployment_id)
+        if flag:
+            flag.set()
 
 
 def _build_ephemeral_inventory(hosts: List[InventoryHost]) -> dict:
@@ -172,7 +178,7 @@ def _evaluate_host_deployment_outcome(
 
 def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]] = None) -> None:
     cancel_event = threading.Event()
-    _CANCEL_FLAGS[deployment_id] = cancel_event
+    registered_cancel = False
     worker_id = build_job_lock_owner("deployment")
 
     db = SessionLocal()
@@ -199,8 +205,12 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
         if claimed == 0:
             return
 
+        with _CANCEL_LOCK:
+            _CANCEL_FLAGS[deployment_id] = cancel_event
+            registered_cancel = True
+
         deployment = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
-        if not deployment or deployment.status == "cancelled":
+        if not deployment or deployment.status == "cancelled" or deployment.locked_by != worker_id:
             return
 
         package = db.query(SoftwarePackage).filter(SoftwarePackage.id == deployment.package_id).first()
@@ -277,22 +287,30 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
         artifacts_dir = Path(settings.ANSIBLE_ARTIFACTS_DIR) / f"deployment_{deployment_id}"
         artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-        runner = ansible_runner.run(
-            private_data_dir=str(artifacts_dir),
-            playbook=str(playbook_file),
-            inventory=_build_ephemeral_inventory(hosts),
-            extravars=extravars,
-            quiet=True,
-            cancel_callback=lambda: cancel_event.is_set(),
-        )
+        with LeaseHeartbeat(SoftwareDeployment, deployment_id, worker_id, interval_seconds=30.0):
+            runner = ansible_runner.run(
+                private_data_dir=str(artifacts_dir),
+                playbook=str(playbook_file),
+                inventory=_build_ephemeral_inventory(hosts),
+                extravars=extravars,
+                quiet=True,
+                cancel_callback=lambda: cancel_event.is_set(),
+            )
 
-        if cancel_event.is_set():
+        db.expire_all()
+        deployment = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
+        if not deployment or deployment.locked_by != worker_id:
+            return
+
+        if cancel_event.is_set() or deployment.status == "cancelled":
             deployment.status = "cancelled"
             for r in deployment.results:
                 if r.hostname in hostnames and r.status in ("queued", "running"):
                     r.status = "cancelled"
                     r.verification_status = "failed"
             deployment.completed_at = datetime.now(timezone.utc)
+            deployment.locked_by = None
+            deployment.locked_at = None
             db.commit()
             return
 
@@ -327,10 +345,20 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
         db.commit()
     except Exception as exc:
         db.rollback()
-        deployment = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
+        deployment = (
+            db.query(SoftwareDeployment)
+            .filter(
+                SoftwareDeployment.id == deployment_id,
+                SoftwareDeployment.locked_by == worker_id,
+                SoftwareDeployment.status != "cancelled",
+            )
+            .first()
+        )
         if deployment:
             deployment.status = "failed"
             deployment.completed_at = datetime.now(timezone.utc)
+            deployment.locked_by = None
+            deployment.locked_at = None
             for r in deployment.results:
                 if r.status in ("queued", "running"):
                     r.status = "failed"
@@ -346,7 +374,10 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
             db.commit()
         except Exception:
             db.rollback()
-        _CANCEL_FLAGS.pop(deployment_id, None)
+        if registered_cancel:
+            with _CANCEL_LOCK:
+                if _CANCEL_FLAGS.get(deployment_id) is cancel_event:
+                    _CANCEL_FLAGS.pop(deployment_id, None)
         db.close()
 
 

@@ -125,10 +125,19 @@ def _resolve_ssh_profile_and_pin(
             detail="Not authorized to use this SSH tunnel profile.",
         )
     host = db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).first()
-    if not host or not host.is_active or host.connection_type != "ssh":
+    if not host or host.connection_type != "ssh":
         raise HTTPException(
             status_code=404,
             detail="Active SSH inventory host for tunnel profile not found.",
+        )
+    if not host.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"SSH tunnel profile '{prof.name}' references deactivated host "
+                f"'{host.hostname}' ({host.ip_address}). Reactivate '{host.hostname}' in "
+                "Inventory or select an SSH tunnel profile for an active host."
+            ),
         )
     fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).first()
     if not fp:

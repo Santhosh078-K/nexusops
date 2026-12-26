@@ -468,6 +468,7 @@ def list_vnc_ssh_tunnel_profiles(
             "ssh_username": p.ssh_username,
             "ssh_port": p.ssh_port,
             "auth_method": p.auth_method,
+            "host_active": bool(host_map[p.host_id].is_active) if p.host_id in host_map else False,
             "fingerprint_verified": p.host_id in fps,
         }
         for p in profs

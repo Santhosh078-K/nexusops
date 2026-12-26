@@ -5,7 +5,11 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
-from app.core.worker_id import build_job_lock_owner, get_worker_instance_id, is_owned_by_worker
+from app.core.worker_id import (
+    LeaseHeartbeat,
+    build_job_lock_owner,
+    is_owned_by_worker,
+)
 from app.models.models import ConnectivityCheck, ConnectivityJob, InventoryHost
 from app.services.connectivity import test_host_connectivity
 
@@ -102,13 +106,32 @@ def run_connectivity_job(job_id: int) -> None:
 
         host = db.query(InventoryHost).filter(InventoryHost.id == job.host_id).first()
         if not host:
-            job.status = "failed"
-            job.error_message = "Host not found."
-            job.completed_at = datetime.now(timezone.utc)
+            db.query(ConnectivityJob).filter(
+                ConnectivityJob.id == job_id,
+                ConnectivityJob.locked_by == worker_id,
+                ConnectivityJob.status == "running",
+            ).update(
+                {
+                    "status": "failed",
+                    "error_message": "Host not found.",
+                    "completed_at": datetime.now(timezone.utc),
+                    "locked_by": None,
+                    "locked_at": None,
+                },
+                synchronize_session=False,
+            )
             db.commit()
             return
 
-        result = test_host_connectivity(host)
+        with LeaseHeartbeat(ConnectivityJob, job_id, worker_id, interval_seconds=30.0):
+            result = test_host_connectivity(host)
+
+        # Re-read status to ensure we never overwrite a cancelled job or another worker's claim.
+        db.expire_all()
+        job = db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).first()
+        host = db.query(InventoryHost).filter(InventoryHost.id == job.host_id).first() if job else None
+        if not job or not host or job.status == "cancelled" or job.locked_by != worker_id:
+            return
 
         host.status = result["status"]
         host.last_checked = result["checked_at"]
@@ -144,7 +167,15 @@ def run_connectivity_job(job_id: int) -> None:
         db.commit()
     except Exception as exc:
         db.rollback()
-        job = db.query(ConnectivityJob).filter(ConnectivityJob.id == job_id).first()
+        job = (
+            db.query(ConnectivityJob)
+            .filter(
+                ConnectivityJob.id == job_id,
+                ConnectivityJob.locked_by == worker_id,
+                ConnectivityJob.status != "cancelled",
+            )
+            .first()
+        )
         if job:
             job.status = "failed"
             job.error_message = f"Worker error: {str(exc)[:200]}"

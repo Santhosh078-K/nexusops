@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -12,11 +13,14 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from app.core.config import get_settings
 
-# Ephemeral in-memory map (session_uuid -> authToken) solely for best-effort revocation on close.
-# Raw Guacamole auth tokens are NEVER persisted in SQLite or written to logs.
+# Ephemeral in-memory map (session_uuid -> authToken) solely for immediate revocation on close.
+# Raw Guacamole auth tokens are NEVER persisted in plaintext SQLite or written to logs.
 _ACTIVE_RDP_TOKENS: Dict[str, str] = {}
-# Tokens whose revocation failed (e.g., Guacamole temporarily unavailable) and should be retried.
+_ACTIVE_TOKEN_PROTOCOLS: Dict[str, str] = {}
+# Fallback in-memory retry queue used only when Fernet encryption key is unavailable.
 _PENDING_REVOCATIONS: Dict[str, str] = {}
+# Per-session asyncio locks to serialize concurrent/duplicate revocation attempts.
+_REVOCATION_LOCKS: Dict[str, asyncio.Lock] = {}
 
 
 class GuacamoleError(Exception):
@@ -56,61 +60,222 @@ def _is_internal_docker_url(url: str) -> bool:
     return host in {"guacamole", "guacd", "host.docker.internal"}
 
 
+def _get_revocation_lock(session_uuid: str) -> asyncio.Lock:
+    lock = _REVOCATION_LOCKS.get(session_uuid)
+    if lock is None:
+        lock = asyncio.Lock()
+        _REVOCATION_LOCKS[session_uuid] = lock
+    return lock
+
+
+def _persist_pending_revocation(
+    session_uuid: str, token: str, protocol: str, error_summary: str
+) -> bool:
+    """Persist a failed Guacamole token revocation encrypted with Fernet.
+
+    Returns True if durably stored in SQLite, False if caller should keep in memory.
+    Never stores raw tokens in plaintext or logs.
+    """
+    from app.core.database import SessionLocal
+    from app.models.models import PendingTokenRevocation
+    from app.services.enterprise_service import CredentialEncryptionError, encrypt_secret
+
+    try:
+        encrypted = encrypt_secret(token)
+    except CredentialEncryptionError:
+        return False
+
+    now = datetime.now(timezone.utc)
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(PendingTokenRevocation)
+            .filter(PendingTokenRevocation.session_uuid == session_uuid)
+            .first()
+        )
+        if row:
+            row.attempts = (row.attempts or 0) + 1
+            row.encrypted_token = encrypted
+            row.last_error = (error_summary or "Revocation failed")[:240]
+            backoff = min(300, 10 * (2 ** min(row.attempts - 1, 5)))
+            row.next_retry_at = now + timedelta(seconds=backoff)
+            row.updated_at = now
+        else:
+            db.add(
+                PendingTokenRevocation(
+                    session_uuid=session_uuid,
+                    protocol=protocol if protocol in {"rdp", "vnc"} else "rdp",
+                    encrypted_token=encrypted,
+                    attempts=1,
+                    last_error=(error_summary or "Revocation failed")[:240],
+                    next_retry_at=now + timedelta(seconds=10),
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        return False
+    finally:
+        db.close()
+
+
+def _delete_pending_revocation(session_uuid: str) -> None:
+    from app.core.database import SessionLocal
+    from app.models.models import PendingTokenRevocation
+
+    db = SessionLocal()
+    try:
+        db.query(PendingTokenRevocation).filter(
+            PendingTokenRevocation.session_uuid == session_uuid
+        ).delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _load_persisted_token(session_uuid: str) -> tuple[Optional[str], str]:
+    from app.core.database import SessionLocal
+    from app.models.models import PendingTokenRevocation
+    from app.services.enterprise_service import CredentialEncryptionError, decrypt_secret
+
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(PendingTokenRevocation)
+            .filter(PendingTokenRevocation.session_uuid == session_uuid)
+            .first()
+        )
+        if not row:
+            return None, "rdp"
+        try:
+            return decrypt_secret(row.encrypted_token), row.protocol
+        except CredentialEncryptionError:
+            return None, row.protocol
+    except Exception:
+        return None, "rdp"
+    finally:
+        db.close()
+
+
 def clear_active_rdp_tokens() -> None:
     _ACTIVE_RDP_TOKENS.clear()
+    _ACTIVE_TOKEN_PROTOCOLS.clear()
     _PENDING_REVOCATIONS.clear()
 
 
 def is_token_revocation_pending(session_uuid: str) -> bool:
-    return session_uuid in _PENDING_REVOCATIONS
+    if session_uuid in _PENDING_REVOCATIONS:
+        return True
+    from app.core.database import SessionLocal
+    from app.models.models import PendingTokenRevocation
+
+    db = SessionLocal()
+    try:
+        return (
+            db.query(PendingTokenRevocation.id)
+            .filter(PendingTokenRevocation.session_uuid == session_uuid)
+            .first()
+            is not None
+        )
+    except Exception:
+        return False
+    finally:
+        db.close()
 
 
 def get_pending_revocation_count() -> int:
-    return len(_PENDING_REVOCATIONS)
+    from app.core.database import SessionLocal
+    from app.models.models import PendingTokenRevocation
+
+    db = SessionLocal()
+    try:
+        persisted = db.query(PendingTokenRevocation).count()
+    except Exception:
+        persisted = 0
+    finally:
+        db.close()
+    return len(_PENDING_REVOCATIONS) + persisted
 
 
 async def revoke_guacamole_token(session_uuid: str) -> bool:
     """Revoke an active Guacamole auth token via DELETE /api/tokens/{token}.
 
-    If Guacamole is unavailable or returns an unexpected error status, the token
-    is retained in an in-memory retry queue so cleanup can be retried later.
-    Raw tokens are never persisted to SQLite or written to logs.
+    Serialized per session_uuid so concurrent callers do not race.
+    Failed revocations are durably persisted encrypted with Fernet in SQLite
+    (falling back to memory only when CREDENTIAL_ENCRYPTION_KEY is unavailable)
+    so cleanup survives process restarts without storing plaintext tokens.
     """
-    token = _ACTIVE_RDP_TOKENS.pop(session_uuid, None) or _PENDING_REVOCATIONS.pop(session_uuid, None)
-    if not token:
-        return False
-    settings = get_settings()
-    guac_url = settings.GUACAMOLE_URL.strip().rstrip("/")
-    if not guac_url:
-        _PENDING_REVOCATIONS[session_uuid] = token
-        return False
-    try:
-        async with httpx.AsyncClient(
-            verify=settings.GUACAMOLE_VERIFY_TLS,
-            timeout=min(5, int(settings.GUACAMOLE_TIMEOUT_SECONDS)),
-        ) as client:
-            resp = await client.delete(f"{guac_url}/api/tokens/{quote(token, safe='')}")
-            # 200/204 = revoked now; 404 = already expired or invalidated on Guacamole.
-            if resp.status_code in {200, 204, 404}:
-                return True
-            _PENDING_REVOCATIONS[session_uuid] = token
+    lock = _get_revocation_lock(session_uuid)
+    async with lock:
+        token = _ACTIVE_RDP_TOKENS.pop(session_uuid, None) or _PENDING_REVOCATIONS.pop(
+            session_uuid, None
+        )
+        protocol = _ACTIVE_TOKEN_PROTOCOLS.pop(session_uuid, "rdp")
+        if not token:
+            token, protocol = _load_persisted_token(session_uuid)
+        if not token:
             return False
-    except httpx.HTTPError:
-        _PENDING_REVOCATIONS[session_uuid] = token
+
+        settings = get_settings()
+        guac_url = settings.GUACAMOLE_URL.strip().rstrip("/")
+        if not guac_url:
+            if not _persist_pending_revocation(
+                session_uuid, token, protocol, "GUACAMOLE_URL is not configured"
+            ):
+                _PENDING_REVOCATIONS[session_uuid] = token
+                _ACTIVE_TOKEN_PROTOCOLS[session_uuid] = protocol
+            return False
+
+        try:
+            async with httpx.AsyncClient(
+                verify=settings.GUACAMOLE_VERIFY_TLS,
+                timeout=min(5, int(settings.GUACAMOLE_TIMEOUT_SECONDS)),
+            ) as client:
+                resp = await client.delete(f"{guac_url}/api/tokens/{quote(token, safe='')}")
+                # 200/204 = revoked now; 404 = already expired or invalidated on Guacamole.
+                if resp.status_code in {200, 204, 404}:
+                    _delete_pending_revocation(session_uuid)
+                    return True
+                err_msg = f"Guacamole returned HTTP {resp.status_code}"
+        except httpx.HTTPError as exc:
+            err_msg = f"HTTP error during revocation ({type(exc).__name__})"
+
+        if not _persist_pending_revocation(session_uuid, token, protocol, err_msg):
+            _PENDING_REVOCATIONS[session_uuid] = token
+            _ACTIVE_TOKEN_PROTOCOLS[session_uuid] = protocol
         return False
 
 
 async def retry_pending_guacamole_revocations() -> dict:
-    """Retry any Guacamole token revocations that previously failed."""
-    pending_ids = list(_PENDING_REVOCATIONS.keys())
+    """Retry pending Guacamole token revocations from durable DB storage and memory fallback."""
+    from app.core.database import SessionLocal
+    from app.models.models import PendingTokenRevocation
+
+    pending_ids = set(_PENDING_REVOCATIONS.keys())
+    db = SessionLocal()
+    try:
+        rows = db.query(PendingTokenRevocation.session_uuid).all()
+        for (suuid,) in rows:
+            pending_ids.add(suuid)
+    except Exception:
+        pass
+    finally:
+        db.close()
+
+    ordered_ids = sorted(pending_ids)
     revoked = 0
-    for session_uuid in pending_ids:
+    for session_uuid in ordered_ids:
         if await revoke_guacamole_token(session_uuid):
             revoked += 1
     return {
-        "attempted": len(pending_ids),
+        "attempted": len(ordered_ids),
         "revoked": revoked,
-        "remaining": len(_PENDING_REVOCATIONS),
+        "remaining": get_pending_revocation_count(),
     }
 
 
@@ -299,6 +464,7 @@ async def create_guacamole_session(
 
     if session_uuid:
         _ACTIVE_RDP_TOKENS[session_uuid] = auth_token
+        _ACTIVE_TOKEN_PROTOCOLS[session_uuid] = protocol
 
     client_id = build_client_identifier(connection_name)
     client_url = (
