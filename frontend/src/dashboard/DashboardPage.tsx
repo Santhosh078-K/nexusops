@@ -33,10 +33,18 @@ import type { DashboardStats } from "../types";
 import type { NavSection } from "../layouts/AppLayout";
 
 interface DashboardPageProps {
+  username?: string;
   onNavigate: (section: NavSection) => void;
+  onQuickOnboard?: (os: "windows" | "linux") => void;
+  onAskAi?: (prompt: string) => void;
 }
 
-export function DashboardPage({ onNavigate }: DashboardPageProps) {
+export function DashboardPage({
+  username = "Administrator",
+  onNavigate,
+  onQuickOnboard,
+  onAskAi,
+}: DashboardPageProps) {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +111,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         <div className="xl:col-span-5 flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-white">
-              Welcome back, Administrator!
+              Welcome back, {username}!
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
               Your infrastructure is under control
@@ -170,7 +178,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <button
-              onClick={() => onNavigate("onboarding")}
+              onClick={() => (onQuickOnboard ? onQuickOnboard("windows") : onNavigate("onboarding"))}
               className="p-4 rounded-xl bg-gradient-to-b from-blue-600/15 to-slate-900/80 border border-blue-500/25 hover:border-blue-400/60 flex flex-col items-center text-center gap-2 transition-all"
             >
               <div className="p-2.5 rounded-lg bg-sky-500/20 text-sky-400">
@@ -181,7 +189,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             </button>
 
             <button
-              onClick={() => onNavigate("onboarding")}
+              onClick={() => (onQuickOnboard ? onQuickOnboard("linux") : onNavigate("onboarding"))}
               className="p-4 rounded-xl bg-gradient-to-b from-slate-800/40 to-slate-900/80 border border-slate-700/60 hover:border-slate-500 flex flex-col items-center text-center gap-2 transition-all"
             >
               <div className="p-2.5 rounded-lg bg-amber-500/20 text-amber-400">
@@ -240,11 +248,17 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             <input
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  if (onAskAi) onAskAi(aiPrompt.trim());
+                  else onNavigate("ai");
+                }
+              }}
               placeholder="e.g. Check disk usage on Linux servers..."
               className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
             />
             <button
-              onClick={() => onNavigate("ai")}
+              onClick={() => (onAskAi ? onAskAi(aiPrompt.trim()) : onNavigate("ai"))}
               className="p-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white"
               title="Open AI Assistant"
             >
@@ -386,7 +400,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
 
         <div className="lg:col-span-4 p-5 rounded-xl bg-gradient-to-br from-blue-700/30 via-indigo-700/20 to-[#0b1324] border border-blue-500/30 flex items-center justify-between gap-4">
           <div className="space-y-2">
-            <div className="text-sm font-bold text-white">Smarter Operations with InfraCore</div>
+            <div className="text-sm font-bold text-white">Smarter Operations with NexusOps</div>
             <p className="text-[11px] text-slate-300">
               Onboard hosts, get AI recommendations, and automate with confidence.
             </p>

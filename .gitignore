@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 *.so
 .Python
+.pytest_cache/
 venv/
 .venv/
 env/
@@ -33,6 +34,7 @@ id_ed25519*
 node_modules/
 frontend/dist/
 frontend/.vite/
+*.tsbuildinfo
 *.local
 
 # IDE & OS

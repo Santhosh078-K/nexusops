@@ -100,7 +100,11 @@ export function SettingsPage() {
               <Plus size={12} /> Add Secret
             </button>
           </div>
-          {secrets.map((s) => (
+          {secrets.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">
+              {loading ? "Loading secrets..." : "No encrypted secrets stored yet."}
+            </div>
+          ) : secrets.map((s) => (
             <div key={s.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 text-xs flex justify-between">
               <span className="font-semibold text-white">{s.name}</span>
               <span className="text-slate-400">{s.secret_type} • [ENCRYPTED]</span>
@@ -128,7 +132,11 @@ export function SettingsPage() {
               <Plus size={12} /> Create Backup
             </button>
           </div>
-          {backups.map((b) => (
+          {backups.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">
+              {loading ? "Loading backups..." : "No database backups created yet."}
+            </div>
+          ) : backups.map((b) => (
             <div key={b.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 text-xs flex justify-between">
               <span className="font-semibold text-white">{b.filename}</span>
               <span className="text-emerald-400">{b.status}</span>

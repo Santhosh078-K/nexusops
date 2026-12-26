@@ -68,10 +68,17 @@ def _is_windows_host(host: InventoryHost) -> bool:
     return "win" in os_name
 
 
-def _require_windows_host(db: Session, host_id: int) -> InventoryHost:
+def _require_windows_host(
+    db: Session, host_id: int, *, require_active: bool = True
+) -> InventoryHost:
     host = db.query(InventoryHost).filter(InventoryHost.id == host_id).first()
     if not host or not _is_windows_host(host):
         raise HTTPException(status_code=404, detail="Windows inventory host not found")
+    if require_active and not host.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Windows host '{host.hostname}' is inactive. Reactivate it in Inventory before connecting.",
+        )
     return host
 
 
@@ -353,13 +360,24 @@ def update_rdp_credentials(
 
 
 @router.delete("/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_rdp_profile(
+async def delete_rdp_profile(
     profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
     prof = _get_owned_rdp_profile(db, profile_id, admin)
-    _audit(db, admin.id, "RDP_PROFILE_DELETED", prof.name, f"id={prof.id}")
+    active_sessions = (
+        db.query(RdpSession)
+        .filter(RdpSession.profile_id == prof.id, RdpSession.status == "active")
+        .all()
+    )
+    now = datetime.now(timezone.utc)
+    for sess in active_sessions:
+        await revoke_guacamole_token(sess.session_uuid)
+        sess.status = "closed"
+        sess.ended_at = now
+        sess.close_reason = "RDP profile deleted"
+    _audit(db, admin.id, "RDP_PROFILE_DELETED", prof.name, f"id={prof.id}, closed_sessions={len(active_sessions)}")
     db.delete(prof)
     db.commit()
 
@@ -523,7 +541,12 @@ async def connect_rdp_profile(
         prof.name,
         f"session={session_uuid} host={host.hostname}:{prof.rdp_port}",
     )
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        await revoke_guacamole_token(session_uuid)
+        raise
 
     return {
         "session_uuid": session_uuid,

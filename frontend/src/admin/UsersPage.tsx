@@ -90,7 +90,13 @@ export function UsersPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
-            {users.map((u) => (
+            {users.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="py-6 text-center text-slate-400">
+                  {loading ? "Loading users..." : "No users found."}
+                </td>
+              </tr>
+            ) : users.map((u) => (
               <tr key={u.id}>
                 <td className="py-2 font-medium text-white">{u.username}</td>
                 <td className="py-2 text-slate-400">{u.email}</td>
@@ -133,7 +139,11 @@ export function UsersPage() {
               <Plus size={12} /> Add Role
             </button>
           </div>
-          {roles.map((r) => (
+          {roles.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">
+              {loading ? "Loading roles..." : "No custom roles defined yet."}
+            </div>
+          ) : roles.map((r) => (
             <div key={r.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 text-xs">
               <div className="font-semibold text-white">{r.name}</div>
               <div className="text-[11px] text-slate-400">{r.permissions.join(", ")}</div>
@@ -143,7 +153,11 @@ export function UsersPage() {
 
         <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-2">
           <h3 className="text-xs font-semibold text-white">Pending &amp; Recent Approvals ({approvals.length})</h3>
-          {approvals.map((a) => (
+          {approvals.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">
+              {loading ? "Loading approvals..." : "No approval requests yet."}
+            </div>
+          ) : approvals.map((a) => (
             <div key={a.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between text-xs">
               <div>
                 <div className="font-semibold text-white">{a.target_name}</div>

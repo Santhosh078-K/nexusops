@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppLayout, type NavSection } from "./layouts/AppLayout";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
@@ -16,15 +16,38 @@ import { MonitoringPage } from "./monitoring/MonitoringPage";
 import { OnboardingPage } from "./onboarding/OnboardingPage";
 import { AiAssistantPage } from "./ai/AiAssistantPage";
 import { RemoteAccessPage } from "./remote/RemoteAccessPage";
+import { PublicLayout } from "./public/components/PublicLayout";
+import { HomePage } from "./public/pages/HomePage";
+import { FeaturesPage } from "./public/pages/FeaturesPage";
+import { SolutionsPage } from "./public/pages/SolutionsPage";
+import { ArchitecturePage } from "./public/pages/ArchitecturePage";
+import { DocumentationPage } from "./public/pages/DocumentationPage";
+import { AboutPage } from "./public/pages/AboutPage";
+import { usePathname } from "./public/usePublicRoute";
 import { clearToken, fetchMe, getToken } from "./services/api";
 import type { User } from "./types";
 
+const PUBLIC_PATHS = new Set([
+  "/",
+  "/features",
+  "/solutions",
+  "/architecture",
+  "/documentation",
+  "/about",
+]);
+
 export function App() {
+  const { pathname, navigate } = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeSection, setActiveSection] = useState<NavSection>("dashboard");
+  const [globalSearch, setGlobalSearch] = useState("");
+  const [onboardingOs, setOnboardingOs] = useState<"windows" | "linux">("windows");
+  const [aiInitialPrompt, setAiInitialPrompt] = useState("");
 
-  const loadUser = async () => {
+  const isAppRoute = pathname === "/app" || pathname.startsWith("/app/");
+
+  const loadUser = useCallback(async () => {
     const token = getToken();
     if (!token) {
       setUser(null);
@@ -40,18 +63,34 @@ export function App() {
     } finally {
       setCheckingAuth(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadUser();
-  }, []);
+  }, [loadUser]);
+
+  // Keep /login and /app auth redirects deterministic once auth check finishes
+  useEffect(() => {
+    if (checkingAuth) return;
+    if (isAppRoute && !user) {
+      navigate("/login", { replace: true });
+    } else if (pathname === "/login" && user) {
+      navigate("/app", { replace: true });
+    }
+  }, [checkingAuth, isAppRoute, pathname, user, navigate]);
 
   const handleLogout = () => {
     clearToken();
     setUser(null);
+    navigate("/");
   };
 
-  if (checkingAuth) {
+  const handleLoginSuccess = async () => {
+    await loadUser();
+    navigate("/app", { replace: true });
+  };
+
+  if (checkingAuth && (isAppRoute || pathname === "/login")) {
     return (
       <div className="min-h-screen bg-[#060b16] flex items-center justify-center text-slate-400 text-sm">
         Initializing NEXUSOPS...
@@ -59,8 +98,57 @@ export function App() {
     );
   }
 
+  // Public marketing/documentation pages
+  if (PUBLIC_PATHS.has(pathname)) {
+    return (
+      <PublicLayout
+        currentPath={pathname}
+        isAuthenticated={Boolean(user)}
+        onNavigate={navigate}
+      >
+        {pathname === "/" && (
+          <HomePage isAuthenticated={Boolean(user)} onNavigate={navigate} />
+        )}
+        {pathname === "/features" && <FeaturesPage onNavigate={navigate} />}
+        {pathname === "/solutions" && <SolutionsPage onNavigate={navigate} />}
+        {pathname === "/architecture" && <ArchitecturePage />}
+        {pathname === "/documentation" && <DocumentationPage />}
+        {pathname === "/about" && <AboutPage />}
+      </PublicLayout>
+    );
+  }
+
+  // Authentication route
+  if (pathname === "/login") {
+    return (
+      <LoginPage
+        onLoginSuccess={handleLoginSuccess}
+        onBackHome={() => navigate("/")}
+      />
+    );
+  }
+
+  // Fallback unknown public routes to the homepage
+  if (!isAppRoute) {
+    return (
+      <PublicLayout
+        currentPath="/"
+        isAuthenticated={Boolean(user)}
+        onNavigate={navigate}
+      >
+        <HomePage isAuthenticated={Boolean(user)} onNavigate={navigate} />
+      </PublicLayout>
+    );
+  }
+
+  // Protected authenticated dashboard console (/app)
   if (!user) {
-    return <LoginPage onLoginSuccess={loadUser} />;
+    return (
+      <LoginPage
+        onLoginSuccess={handleLoginSuccess}
+        onBackHome={() => navigate("/")}
+      />
+    );
   }
 
   return (
@@ -68,12 +156,27 @@ export function App() {
       user={user}
       activeSection={activeSection}
       onSelectSection={setActiveSection}
+      onGlobalSearch={(q) => {
+        setGlobalSearch(q);
+        setActiveSection("inventory");
+      }}
       onLogout={handleLogout}
     >
       {activeSection === "dashboard" && (
-        <DashboardPage onNavigate={setActiveSection} />
+        <DashboardPage
+          username={user.username}
+          onNavigate={setActiveSection}
+          onQuickOnboard={(os) => {
+            setOnboardingOs(os);
+            setActiveSection("onboarding");
+          }}
+          onAskAi={(prompt) => {
+            setAiInitialPrompt(prompt);
+            setActiveSection("ai");
+          }}
+        />
       )}
-      {activeSection === "inventory" && <InventoryPage />}
+      {activeSection === "inventory" && <InventoryPage initialSearch={globalSearch} />}
       {activeSection === "playbooks" && <PlaybooksPage user={user} />}
       {activeSection === "studio" && <PlaybookStudioPage />}
       {activeSection === "recommendations" && <RecommendationsPage />}
@@ -85,8 +188,8 @@ export function App() {
       {activeSection === "audit" && <AuditPage />}
       {activeSection === "settings" && <SettingsPage />}
       {activeSection === "monitoring" && <MonitoringPage user={user} />}
-      {activeSection === "onboarding" && <OnboardingPage />}
-      {activeSection === "ai" && <AiAssistantPage />}
+      {activeSection === "onboarding" && <OnboardingPage initialOs={onboardingOs} />}
+      {activeSection === "ai" && <AiAssistantPage initialPrompt={aiInitialPrompt} />}
       {(activeSection === "remote" || activeSection === "terminal") && (
         <RemoteAccessPage initialSection="ssh" />
       )}

@@ -1,12 +1,13 @@
 import React, { useState } from "react";
-import { Lock, Server, User as UserIcon } from "lucide-react";
+import { ArrowLeft, Lock, Server, User as UserIcon } from "lucide-react";
 import { login } from "../services/api";
 
 interface LoginPageProps {
   onLoginSuccess: () => void;
+  onBackHome?: () => void;
 }
 
-export function LoginPage({ onLoginSuccess }: LoginPageProps) {
+export function LoginPage({ onLoginSuccess, onBackHome }: LoginPageProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -27,8 +28,18 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#060b16] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#0a1120] border border-slate-800 rounded-2xl p-8 shadow-2xl">
+    <div className="min-h-screen bg-[#050a18] nexus-hero-glow flex items-center justify-center p-4">
+      <div className="w-full max-w-md space-y-4">
+        {onBackHome && (
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-sky-400 transition-colors"
+          >
+            <ArrowLeft size={14} /> Back to Home
+          </button>
+        )}
+        <div className="w-full bg-[#0a1120]/95 border border-blue-500/20 rounded-2xl p-8 shadow-2xl shadow-blue-950/40">
         <div className="flex items-center gap-3 mb-6">
           <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500 to-teal-400 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-blue-500/20">
             <Server size={20} />
@@ -98,6 +109,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
             {loading ? "Signing in..." : "Sign In"}
           </button>
         </form>
+        </div>
       </div>
     </div>
   );

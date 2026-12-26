@@ -122,8 +122,11 @@ def _resolve_ssh_profile_and_pin(
             detail="Not authorized to use this SSH tunnel profile.",
         )
     host = db.query(InventoryHost).filter(InventoryHost.id == prof.host_id).first()
-    if not host or host.connection_type != "ssh":
-        raise HTTPException(status_code=404, detail="SSH inventory host for tunnel profile not found.")
+    if not host or not host.is_active or host.connection_type != "ssh":
+        raise HTTPException(
+            status_code=404,
+            detail="Active SSH inventory host for tunnel profile not found.",
+        )
     fp = db.query(SshHostFingerprint).filter(SshHostFingerprint.host_id == host.id).first()
     if not fp:
         raise HTTPException(

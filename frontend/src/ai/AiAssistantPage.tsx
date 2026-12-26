@@ -2,15 +2,28 @@ import { useEffect, useState } from "react";
 import { Bot, Play, RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { getToken } from "../services/api";
 
-export function AiAssistantPage() {
+interface AiAssistantPageProps {
+  initialPrompt?: string;
+}
+
+export function AiAssistantPage({ initialPrompt = "" }: AiAssistantPageProps) {
   const [endpoint, setEndpoint] = useState("http://localhost:11434");
   const [models, setModels] = useState<string[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(initialPrompt);
   const [generatedYaml, setGeneratedYaml] = useState("");
   const [errorText, setErrorText] = useState("");
   const [analysis, setAnalysis] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+
+  useEffect(() => {
+    if (initialPrompt) {
+      setPrompt(initialPrompt);
+    }
+  }, [initialPrompt]);
 
   const apiFetch = async (url: string, opts: RequestInit = {}) => {
     const token = getToken();
@@ -25,16 +38,20 @@ export function AiAssistantPage() {
       const e = await res.json().catch(() => ({ detail: res.statusText }));
       throw new Error(e.detail || "Request failed");
     }
-    return res.json();
+    if (res.status === 204 || res.status === 205) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
   };
 
   useEffect(() => {
     apiFetch("/api/ai/ollama/config")
       .then((c) => {
-        if (c.endpoint_url) setEndpoint(c.endpoint_url);
-        if (c.selected_model) setSelectedModel(c.selected_model);
+        if (c?.endpoint_url) setEndpoint(c.endpoint_url);
+        if (c?.selected_model) setSelectedModel(c.selected_model);
       })
-      .catch(() => {});
+      .catch((e: any) => {
+        setErr(e?.message || "Failed to load Ollama configuration");
+      });
   }, []);
 
   return (
@@ -51,7 +68,7 @@ export function AiAssistantPage() {
         </div>
       </div>
 
-      {err && <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">{err}</div>}
+      {err && <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">{err}</div>}
 
       <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 flex flex-wrap items-center gap-3 text-xs">
         <input
@@ -61,27 +78,33 @@ export function AiAssistantPage() {
           placeholder="http://localhost:11434"
         />
         <button
+          disabled={savingConfig}
           onClick={async () => {
             setErr(null);
+            setSavingConfig(true);
             try {
               await apiFetch("/api/ai/ollama/config", {
                 method: "POST",
                 body: JSON.stringify({ endpoint_url: endpoint, selected_model: selectedModel || null }),
               });
               const m = await apiFetch("/api/ai/ollama/models");
-              setModels(m.models || []);
+              setModels(m?.models || []);
             } catch (e: any) {
               setErr(e.message);
+            } finally {
+              setSavingConfig(false);
             }
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 disabled:opacity-50 text-white"
         >
-          <RefreshCw size={13} /> Save &amp; Discover Models
+          <RefreshCw size={13} className={savingConfig ? "animate-spin" : ""} />{" "}
+          {savingConfig ? "Connecting..." : "Save & Discover Models"}
         </button>
         {models.length > 0 && (
           <select
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
+            aria-label="Select Ollama model"
             className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
           >
             {models.map((m) => (
@@ -104,21 +127,25 @@ export function AiAssistantPage() {
             className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
           />
           <button
+            disabled={generating || !prompt.trim()}
             onClick={async () => {
               setErr(null);
+              setGenerating(true);
               try {
                 const res = await apiFetch("/api/ai/playbooks/generate", {
                   method: "POST",
                   body: JSON.stringify({ prompt }),
                 });
-                setGeneratedYaml(res.yaml);
+                setGeneratedYaml(res?.yaml || "");
               } catch (e: any) {
                 setErr(e.message);
+              } finally {
+                setGenerating(false);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-purple-600 text-white font-medium"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-purple-600 disabled:opacity-50 text-white font-medium"
           >
-            <Play size={13} /> Generate Validated YAML
+            <Play size={13} /> {generating ? "Generating..." : "Generate Validated YAML"}
           </button>
           {generatedYaml && (
             <pre className="p-3 rounded-lg bg-slate-950 text-emerald-300 overflow-x-auto max-h-60">
@@ -139,21 +166,25 @@ export function AiAssistantPage() {
             className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
           />
           <button
+            disabled={analyzing || !errorText.trim()}
             onClick={async () => {
               setErr(null);
+              setAnalyzing(true);
               try {
                 const res = await apiFetch("/api/ai/troubleshoot", {
                   method: "POST",
                   body: JSON.stringify({ error_text: errorText }),
                 });
-                setAnalysis(res.analysis);
+                setAnalysis(res?.analysis || "");
               } catch (e: any) {
                 setErr(e.message);
+              } finally {
+                setAnalyzing(false);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 text-white font-medium"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 disabled:opacity-50 text-white font-medium"
           >
-            Analyze Error
+            {analyzing ? "Analyzing..." : "Analyze Error"}
           </button>
           {analysis && (
             <div className="p-3 rounded-lg bg-slate-950 text-slate-200 whitespace-pre-wrap max-h-60 overflow-y-auto">

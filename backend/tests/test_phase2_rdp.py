@@ -57,10 +57,14 @@ def test_rdp_profile_crud_encryption_and_rbac(client: TestClient):
                 operating_system="Windows 11",
                 connection_type="winrm",
                 status="online",
+                is_active=True,
             )
             db.add(win_host)
             db.commit()
             db.refresh(win_host)
+        else:
+            win_host.is_active = True
+            db.commit()
         host_id = win_host.id
         db.query(RdpConnectionProfile).filter(RdpConnectionProfile.name.like("Win11-RDP%")).delete(synchronize_session=False)
         db.commit()

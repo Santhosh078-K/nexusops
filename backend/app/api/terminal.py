@@ -773,12 +773,52 @@ def update_connection_profile(
 
 
 @router.delete("/api/terminal/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_connection_profile(
+async def delete_connection_profile(
     profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    from app.models.models import VncConnectionProfile, VncSession
+    from app.services.guacamole_service import revoke_guacamole_token
+    from app.services.vnc_tunnel_service import close_vnc_ssh_tunnel
+
     prof = _get_owned_profile(db, profile_id, admin)
+    # Tear down active SSH tunnel profiles referencing this SSH credential profile
+    tun_profs = (
+        db.query(SshTunnelProfile)
+        .filter(SshTunnelProfile.profile_id == prof.id)
+        .all()
+    )
+    for tp in tun_profs:
+        if tp.active_tunnel_id:
+            await stop_active_tunnel_async(tp.active_tunnel_id)
+            tp.active_tunnel_id = None
+            tp.status = "stopped"
+        tp.profile_id = None
+
+    # Tear down active VNC sessions tunneling through this SSH profile
+    vnc_prof_ids = [
+        vp.id
+        for vp in db.query(VncConnectionProfile.id)
+        .filter(VncConnectionProfile.ssh_profile_id == prof.id)
+        .all()
+    ]
+    if vnc_prof_ids:
+        now = datetime.now(timezone.utc)
+        vnc_sessions = (
+            db.query(VncSession)
+            .filter(VncSession.profile_id.in_(vnc_prof_ids), VncSession.status == "active")
+            .all()
+        )
+        for vs in vnc_sessions:
+            await revoke_guacamole_token(vs.session_uuid)
+            await close_vnc_ssh_tunnel(vs.session_uuid)
+            vs.status = "closed"
+            vs.ended_at = now
+            vs.tunnel_id = None
+            vs.tunnel_local_port = None
+            vs.close_reason = "Referenced SSH profile deleted"
+
     _audit(db, admin.id, "SSH_PROFILE_DELETED", prof.name, f"id={prof.id}")
     db.delete(prof)
     db.commit()
@@ -873,10 +913,13 @@ async def test_connection_profile(
         _audit(db, admin.id, "SSH_PROFILE_TEST_SUCCESS", prof.name, f"host={host.hostname}")
         db.commit()
         return {"connected": True, "profile_id": prof.id, "hostname": host.hostname}
-    except Exception:
-        _audit(db, admin.id, "SSH_PROFILE_TEST_FAILED", prof.name, f"host={host.hostname}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        code, detail = classify_ssh_error(exc, "SSH test")
+        _audit(db, admin.id, "SSH_PROFILE_TEST_FAILED", prof.name, f"host={host.hostname}: {detail}")
         db.commit()
-        raise HTTPException(status_code=502, detail="SSH authentication or host-key verification failed")
+        raise HTTPException(status_code=code, detail=detail)
 
 
 @router.post("/api/terminal/profiles/{profile_id}/connect", status_code=status.HTTP_201_CREATED)

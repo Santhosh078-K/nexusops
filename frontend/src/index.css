@@ -1,9 +1,28 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
-    background-color: #060b16;
+    background-color: #050a18;
     color: #e2e8f0;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
   }
+}
+
+.nexus-grid-bg {
+  background-image:
+    linear-gradient(rgba(59, 130, 246, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(59, 130, 246, 0.06) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.nexus-hero-glow {
+  background:
+    radial-gradient(circle at 72% 30%, rgba(37, 99, 235, 0.24), transparent 42%),
+    radial-gradient(circle at 86% 62%, rgba(124, 58, 237, 0.16), transparent 36%),
+    radial-gradient(circle at 18% 20%, rgba(14, 165, 233, 0.12), transparent 34%);
 }

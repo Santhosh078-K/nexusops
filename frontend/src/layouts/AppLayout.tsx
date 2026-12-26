@@ -48,6 +48,7 @@ interface AppLayoutProps {
   user: User;
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
+  onGlobalSearch?: (query: string) => void;
   onLogout: () => void;
   children: React.ReactNode;
 }
@@ -80,7 +81,8 @@ const NAV_GROUPS: NavGroup[] = [
   {
     group: "AUTOMATION",
     items: [
-      { id: "playbooks", label: "Playbook Studio", icon: FileCode },
+      { id: "playbooks", label: "Playbooks", icon: FileCode },
+      { id: "studio", label: "Template Studio", icon: FileCode },
       { id: "ai", label: "AI Assistant", icon: Bot },
       { id: "jobs", label: "Jobs & Queue", icon: Workflow },
       { id: "schedules", label: "Scheduling", icon: CalendarClock },
@@ -108,12 +110,28 @@ export function AppLayout({
   user,
   activeSection,
   onSelectSection,
+  onGlobalSearch,
   onLogout,
   children,
 }: AppLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch("/api/health")
+      .then((r) => {
+        if (active) setApiHealthy(r.ok);
+      })
+      .catch(() => {
+        if (active) setApiHealthy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const renderNav = (isMobile = false) => (
     <nav className="flex-1 overflow-y-auto py-2 px-2 space-y-4">
@@ -199,8 +217,13 @@ export function AppLayout({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search hosts, playbooks, jobs..."
-            aria-label="Global search"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                onGlobalSearch?.(searchQuery.trim());
+              }
+            }}
+            placeholder="Search inventory hosts (press Enter)..."
+            aria-label="Global inventory search"
             className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg bg-[#070d19] border border-slate-800 text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500"
           />
         </div>
@@ -286,12 +309,34 @@ export function AppLayout({
 
           {!collapsed && (
             <div className="m-3 p-3 rounded-xl bg-[#070d19] border border-slate-800/80 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                System Healthy
+              <div
+                className={`flex items-center gap-1.5 text-[11px] font-semibold ${
+                  apiHealthy === false
+                    ? "text-rose-400"
+                    : apiHealthy === true
+                    ? "text-emerald-400"
+                    : "text-slate-400"
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    apiHealthy === false
+                      ? "bg-rose-400"
+                      : apiHealthy === true
+                      ? "bg-emerald-400 animate-pulse"
+                      : "bg-slate-500"
+                  }`}
+                />
+                {apiHealthy === false
+                  ? "API Unreachable"
+                  : apiHealthy === true
+                  ? "API Connected"
+                  : "Checking API..."}
               </div>
               <div className="text-[10px] text-slate-400">
-                All systems operational
+                {apiHealthy === false
+                  ? "Verify backend service on port 8001"
+                  : "Control node health check"}
               </div>
             </div>
           )}

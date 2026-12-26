@@ -773,13 +773,27 @@ def update_vnc_credentials(
 
 
 @router.delete("/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_vnc_profile(
+async def delete_vnc_profile(
     profile_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
     prof = _get_owned_vnc_profile(db, profile_id, admin)
-    _audit(db, admin.id, "VNC_PROFILE_DELETED", prof.name, f"id={prof.id}")
+    active_sessions = (
+        db.query(VncSession)
+        .filter(VncSession.profile_id == prof.id, VncSession.status == "active")
+        .all()
+    )
+    now = datetime.now(timezone.utc)
+    for sess in active_sessions:
+        await revoke_guacamole_token(sess.session_uuid)
+        await close_vnc_ssh_tunnel(sess.session_uuid)
+        sess.status = "closed"
+        sess.ended_at = now
+        sess.tunnel_id = None
+        sess.tunnel_local_port = None
+        sess.close_reason = "VNC profile deleted"
+    _audit(db, admin.id, "VNC_PROFILE_DELETED", prof.name, f"id={prof.id}, closed_sessions={len(active_sessions)}")
     db.delete(prof)
     db.commit()
 
@@ -853,6 +867,11 @@ async def test_vnc_connectivity(
         if prof.host_id is not None
         else None
     )
+    if prof.host_source == "inventory" and (not host or not host.is_active):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Linked inventory host is inactive or missing. Reactivate it before testing VNC.",
+        )
     target = host.ip_address if host else prof.target_host
     port = 5900 + prof.display_number if prof.display_number is not None else prof.vnc_port
     validate_vnc_target(target, port, prof.encryption_mode, prof.ssh_profile_id)
@@ -920,6 +939,11 @@ async def connect_vnc_profile(
         if prof.host_id is not None
         else None
     )
+    if prof.host_source == "inventory" and (not host or not host.is_active):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Linked inventory host is inactive or missing. Reactivate it before connecting via VNC.",
+        )
     target = host.ip_address if host else prof.target_host
     port = 5900 + prof.display_number if prof.display_number is not None else prof.vnc_port
     validate_vnc_target(target, port, prof.encryption_mode, prof.ssh_profile_id)
@@ -1096,7 +1120,14 @@ async def connect_vnc_profile(
             f"ssh_tunneled={bool(tunnel_info)}"
         ),
     )
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        await revoke_guacamole_token(session_uuid)
+        if tunnel_info:
+            await close_vnc_ssh_tunnel(session_uuid)
+        raise
 
     return {
         "session_uuid": session_uuid,

@@ -151,7 +151,9 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
             <Server size={14} className="text-blue-400" /> Synchronized Zabbix Hosts ({hosts.length})
           </h3>
           {hosts.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">No Zabbix hosts synchronized yet.</div>
+            <div className="py-6 text-center text-xs text-slate-400">
+              {loading ? "Loading Zabbix hosts..." : "No Zabbix hosts synchronized yet."}
+            </div>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto">
               {hosts.map((h) => (
@@ -176,7 +178,9 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
             <AlertTriangle size={14} className="text-amber-400" /> Active Problems ({problems.length})
           </h3>
           {problems.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">No active Zabbix problems.</div>
+            <div className="py-6 text-center text-xs text-slate-400">
+              {loading ? "Loading Zabbix problems..." : "No active Zabbix problems."}
+            </div>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto">
               {problems.map((p) => (

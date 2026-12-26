@@ -27,6 +27,27 @@ _LINUX_VERIFY_TASK = "Verify package installation via dpkg-query"
 _WINDOWS_VERIFY_TASK = "Verify installation completed"
 
 
+def recover_stale_deployments(db) -> int:
+    """Mark orphaned queued/running software deployments as failed after server restart."""
+    now = datetime.now(timezone.utc)
+    stale = (
+        db.query(SoftwareDeployment)
+        .filter(SoftwareDeployment.status.in_(["queued", "running"]))
+        .all()
+    )
+    for dep in stale:
+        dep.status = "failed"
+        dep.completed_at = now
+        for r in dep.results:
+            if r.status in ("queued", "running"):
+                r.status = "failed"
+                r.verification_status = "failed"
+                r.error_message = "Recovered orphaned deployment after server restart."
+    if stale:
+        db.commit()
+    return len(stale)
+
+
 def request_deployment_cancel(deployment_id: int) -> None:
     flag = _CANCEL_FLAGS.get(deployment_id)
     if flag:

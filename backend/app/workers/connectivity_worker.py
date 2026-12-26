@@ -9,18 +9,32 @@ from app.models.models import ConnectivityCheck, ConnectivityJob, InventoryHost
 from app.services.connectivity import test_host_connectivity
 
 
-def recover_stale_jobs(db: Session, max_age_minutes: int = 5) -> int:
-    """Mark abandoned running jobs as failed after a worker crash or timeout."""
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
-    stale = (
-        db.query(ConnectivityJob)
-        .filter(ConnectivityJob.status == "running", ConnectivityJob.started_at < cutoff)
-        .all()
-    )
+def recover_stale_jobs(
+    db: Session,
+    max_age_minutes: int = 5,
+    recover_all_inflight: bool = False,
+) -> int:
+    """Mark abandoned running (and on startup, queued) jobs as failed."""
+    now = datetime.now(timezone.utc)
+    if recover_all_inflight:
+        stale = (
+            db.query(ConnectivityJob)
+            .filter(ConnectivityJob.status.in_(["queued", "running"]))
+            .all()
+        )
+        reason = "Recovered orphaned connectivity job after server restart."
+    else:
+        cutoff = now - timedelta(minutes=max_age_minutes)
+        stale = (
+            db.query(ConnectivityJob)
+            .filter(ConnectivityJob.status == "running", ConnectivityJob.started_at < cutoff)
+            .all()
+        )
+        reason = "Recovered stale/abandoned job after worker timeout."
     for job in stale:
         job.status = "failed"
-        job.error_message = "Recovered stale/abandoned job after worker timeout."
-        job.completed_at = datetime.now(timezone.utc)
+        job.error_message = reason
+        job.completed_at = now
     if stale:
         db.commit()
     return len(stale)

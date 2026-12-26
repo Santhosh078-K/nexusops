@@ -23,14 +23,23 @@ import type { InventoryGroup, InventoryHost, InventorySummary } from "../types";
 import { HostDetailView } from "./HostDetailView";
 import { ImportInventoryModal } from "./ImportInventoryModal";
 
-export function InventoryPage() {
+interface InventoryPageProps {
+  initialSearch?: string;
+}
+
+export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
   const [summary, setSummary] = useState<InventorySummary | null>(null);
   const [groups, setGroups] = useState<InventoryGroup[]>([]);
   const [hosts, setHosts] = useState<InventoryHost[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
+
+  useEffect(() => {
+    setSearch(initialSearch);
+    setPage(1);
+  }, [initialSearch]);
   const [groupId, setGroupId] = useState<number | "">("");
   const [osFilter, setOsFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");

@@ -90,7 +90,8 @@ export function ReportsPage() {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) {
-      setError("Failed to download report");
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      setError(err.detail || "Failed to download report");
       return;
     }
     const blob = await res.blob();
@@ -216,7 +217,11 @@ export function ReportsPage() {
 
       {/* Execution History Table */}
       <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 overflow-x-auto">
-        {items.length === 0 ? (
+        {loading && items.length === 0 ? (
+          <div className="py-10 text-center text-xs text-slate-400">
+            Loading execution reports...
+          </div>
+        ) : items.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-400">
             No execution records match the selected filters.
           </div>
@@ -241,7 +246,17 @@ export function ReportsPage() {
                   <td className="py-2.5 text-slate-400">{item.target_hosts}</td>
                   <td className="py-2.5 text-slate-300">{item.initiated_by}</td>
                   <td className="py-2.5">
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-200">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] ${
+                        item.status === "completed" || item.status === "success"
+                          ? "bg-emerald-500/20 text-emerald-400"
+                          : item.status === "failed"
+                          ? "bg-rose-500/20 text-rose-400"
+                          : item.status === "running"
+                          ? "bg-blue-500/20 text-blue-300"
+                          : "bg-slate-800 text-slate-300"
+                      }`}
+                    >
                       {item.status}
                     </span>
                   </td>

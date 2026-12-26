@@ -19,10 +19,12 @@ async def lifespan(app: FastAPI):
         init_db(db)
         from app.services.terminal_service import recover_stale_remote_access_state
         from app.workers.connectivity_worker import recover_stale_jobs
+        from app.workers.deployment_worker import recover_stale_deployments
         from app.workers.playbook_worker import recover_stale_playbook_jobs
 
-        recover_stale_jobs(db)
-        recover_stale_playbook_jobs(db)
+        recover_stale_jobs(db, recover_all_inflight=True)
+        recover_stale_playbook_jobs(db, recover_all_inflight=True)
+        recover_stale_deployments(db)
         recover_stale_remote_access_state(db)
     finally:
         db.close()

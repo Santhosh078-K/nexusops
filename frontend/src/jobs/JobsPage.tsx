@@ -92,8 +92,9 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
       throw new Error(err.detail || "Request failed");
     }
-    if (res.status === 204) return null;
-    return res.json();
+    if (res.status === 204 || res.status === 205) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
   };
 
   const loadAll = useCallback(async () => {
@@ -229,13 +230,37 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {jobs.map((j) => (
+                {loading && jobs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      Loading execution queue...
+                    </td>
+                  </tr>
+                ) : jobs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      No jobs match this filter.
+                    </td>
+                  </tr>
+                ) : jobs.map((j) => (
                   <tr key={j.id} className="hover:bg-slate-800/30">
                     <td className="py-2.5 text-slate-300">#{j.id}</td>
                     <td className="py-2.5 font-medium text-white">{j.job_name}</td>
                     <td className="py-2.5 text-slate-400">{j.target_hosts || "all"}</td>
                     <td className="py-2.5">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-200">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] ${
+                          j.status === "completed" || j.status === "success"
+                            ? "bg-emerald-500/20 text-emerald-400"
+                            : j.status === "failed"
+                            ? "bg-rose-500/20 text-rose-400"
+                            : j.status === "running"
+                            ? "bg-blue-500/20 text-blue-300"
+                            : j.status === "queued"
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
                         {j.status}
                       </span>
                     </td>
@@ -356,7 +381,9 @@ export function JobsPage({ user, initialTab = "jobs" }: JobsPageProps) {
               </button>
             )}
           </div>
-          {windows.map((w) => (
+          {windows.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">No maintenance windows configured yet.</div>
+          ) : windows.map((w) => (
             <div key={w.id} className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between text-xs">
               <div>
                 <div className="font-semibold text-white">{w.name}</div>

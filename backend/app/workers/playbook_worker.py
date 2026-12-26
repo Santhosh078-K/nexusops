@@ -21,15 +21,23 @@ def request_job_cancellation(job_id: int) -> None:
             ev.set()
 
 
-def recover_stale_playbook_jobs(db: Session, max_age_minutes: int | None = None) -> int:
-    """Mark abandoned running playbook jobs as failed after a worker restart/crash."""
-    if max_age_minutes is None:
-        max_age_minutes = get_settings().JOB_STALE_TIMEOUT_MINUTES
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
-    stale = db.query(Job).filter(Job.status == "running", Job.started_at < cutoff).all()
+def recover_stale_playbook_jobs(
+    db: Session,
+    max_age_minutes: int | None = None,
+    recover_all_inflight: bool = False,
+) -> int:
+    """Mark abandoned running (and on startup, queued) playbook jobs as failed."""
+    now = datetime.now(timezone.utc)
+    if recover_all_inflight:
+        stale = db.query(Job).filter(Job.status.in_(["queued", "running"])).all()
+    else:
+        if max_age_minutes is None:
+            max_age_minutes = get_settings().JOB_STALE_TIMEOUT_MINUTES
+        cutoff = now - timedelta(minutes=max_age_minutes)
+        stale = db.query(Job).filter(Job.status == "running", Job.started_at < cutoff).all()
     for job in stale:
         job.status = "failed"
-        job.completed_at = datetime.now(timezone.utc)
+        job.completed_at = now
         job.locked_by = None
         job.locked_at = None
     if stale:

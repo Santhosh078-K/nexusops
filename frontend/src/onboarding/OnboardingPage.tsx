@@ -2,16 +2,28 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Monitor, Plus, RefreshCw, Server, Terminal } from "lucide-react";
 import { getToken } from "../services/api";
 
-export function OnboardingPage() {
-  const [osTab, setOsTab] = useState<"windows" | "linux">("windows");
+interface OnboardingPageProps {
+  initialOs?: "windows" | "linux";
+}
+
+export function OnboardingPage({ initialOs = "windows" }: OnboardingPageProps) {
+  const [osTab, setOsTab] = useState<"windows" | "linux">(initialOs);
   const [hostname, setHostname] = useState("");
   const [ip, setIp] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [port, setPort] = useState(5985);
+  const [port, setPort] = useState(initialOs === "linux" ? 22 : 5985);
+  const [reactivateExisting, setReactivateExisting] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const [enrollments, setEnrollments] = useState<any[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOsTab(initialOs);
+    setPort(initialOs === "linux" ? 22 : 5985);
+  }, [initialOs]);
 
   const apiFetch = async (url: string, opts: RequestInit = {}) => {
     const token = getToken();
@@ -26,12 +38,21 @@ export function OnboardingPage() {
       const e = await res.json().catch(() => ({ detail: res.statusText }));
       throw new Error(e.detail || "Request failed");
     }
-    return res.json();
+    if (res.status === 204 || res.status === 205) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
   };
 
   const loadHistory = useCallback(async () => {
-    const data = await apiFetch("/api/onboarding/enrollments");
-    setEnrollments(data);
+    setLoadingHistory(true);
+    try {
+      const data = await apiFetch("/api/onboarding/enrollments");
+      setEnrollments(Array.isArray(data) ? data : []);
+    } catch (e: any) {
+      setErr(e?.message || "Failed to load enrollment history");
+    } finally {
+      setLoadingHistory(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -40,22 +61,37 @@ export function OnboardingPage() {
 
   const handleEnroll = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (enrolling) return;
     setMsg(null);
     setErr(null);
+    setEnrolling(true);
     try {
       const res = await apiFetch(`/api/onboarding/${osTab}`, {
         method: "POST",
-        body: JSON.stringify({ hostname, ip_address: ip, username, password, port }),
+        body: JSON.stringify({
+          hostname: hostname.trim(),
+          ip_address: ip.trim(),
+          username: username.trim(),
+          password,
+          port,
+          reactivate_existing: reactivateExisting,
+        }),
       });
       setPassword("");
-      if (res.status === "completed") {
-        setMsg(`Enrolled ${hostname} successfully!`);
+      if (res?.status === "completed") {
+        setMsg(
+          res.reactivated
+            ? `Reactivated existing host ${hostname.trim()} (ID #${res.inventory_host_id}) preserving history and configuration.`
+            : `Enrolled ${hostname.trim()} successfully!`
+        );
       } else {
-        setErr(res.error_message || "Enrollment failed");
+        setErr(res?.error_message || "Enrollment failed");
       }
       await loadHistory();
     } catch (e: any) {
-      setErr(e.message);
+      setErr(e?.message || "Enrollment request failed");
+    } finally {
+      setEnrolling(false);
     }
   };
 
@@ -74,7 +110,7 @@ export function OnboardingPage() {
           </div>
         </div>
         <button onClick={loadHistory} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs border border-slate-700">
-          <RefreshCw size={13} /> Refresh
+          <RefreshCw size={13} className={loadingHistory ? "animate-spin" : ""} /> Refresh
         </button>
       </div>
 
@@ -98,34 +134,55 @@ export function OnboardingPage() {
           </div>
 
           {msg && <div className="p-2.5 rounded bg-emerald-500/15 text-emerald-300">{msg}</div>}
-          {err && <div className="p-2.5 rounded bg-rose-500/15 text-rose-300">{err}</div>}
+          {err && <div role="alert" className="p-2.5 rounded bg-rose-500/15 text-rose-300">{err}</div>}
 
           <input required placeholder="Hostname (e.g. win-pc-01)" value={hostname} onChange={(e) => setHostname(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white" />
           <input required placeholder="IP Address (e.g. 192.168.1.50)" value={ip} onChange={(e) => setIp(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white" />
           <input required placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white" />
           <input required type="password" placeholder="Password (never stored)" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white" />
-          <input required type="number" placeholder="Port" value={port} onChange={(e) => setPort(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white" />
+          <input required type="number" min={1} max={65535} placeholder="Port" value={port} onChange={(e) => setPort(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white" />
 
-          <button type="submit" className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium flex items-center justify-center gap-1.5">
-            <Plus size={14} /> Enroll Host
+          <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={reactivateExisting}
+              onChange={(e) => setReactivateExisting(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>Reactivate existing inactive host if hostname, IP, and connection type match (preserves ID &amp; history).</span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={enrolling}
+            className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium flex items-center justify-center gap-1.5"
+          >
+            {enrolling ? <RefreshCw size={14} className="animate-spin" /> : <Plus size={14} />}
+            {enrolling ? "Enrolling..." : "Enroll Host"}
           </button>
         </form>
 
         <div className="lg:col-span-7 p-5 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3">
           <h3 className="text-xs font-semibold text-white">Host Enrollment History ({enrollments.length})</h3>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
-            {enrollments.map((e) => (
-              <div key={e.id} className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 flex justify-between text-xs">
-                <div>
-                  <div className="font-semibold text-white">{e.hostname} ({e.ip_address})</div>
-                  <div className="text-[11px] text-slate-400">{e.os_type.toUpperCase()} • {e.step_detail || e.error_message}</div>
+          {loadingHistory && enrollments.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">Loading enrollment history...</div>
+          ) : enrollments.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">No host enrollments recorded yet.</div>
+          ) : (
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {enrollments.map((e) => (
+                <div key={e.id} className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 flex justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-white">{e.hostname} ({e.ip_address})</div>
+                    <div className="text-[11px] text-slate-400 break-words">{e.os_type.toUpperCase()} • {e.step_detail || e.error_message}</div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded text-[10px] self-start shrink-0 ${e.status === "completed" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"}`}>
+                    {e.status}
+                  </span>
                 </div>
-                <span className={`px-2 py-0.5 rounded text-[10px] self-start ${e.status === "completed" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"}`}>
-                  {e.status}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
