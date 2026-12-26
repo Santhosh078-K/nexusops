@@ -372,14 +372,43 @@ async def delete_rdp_profile(
         .all()
     )
     now = datetime.now(timezone.utc)
+    revoked_count = 0
+    pending_count = 0
+    failed_count = 0
     for sess in active_sessions:
-        await revoke_guacamole_token(sess.session_uuid)
+        try:
+            revoked = await revoke_guacamole_token(sess.session_uuid)
+            if revoked:
+                revoked_count += 1
+                sess.close_reason = "RDP profile deleted"
+            else:
+                pending_count += 1
+                sess.close_reason = "RDP profile deleted (token revocation pending)"
+        except Exception:
+            failed_count += 1
+            sess.close_reason = "RDP profile deleted (token revocation failed)"
         sess.status = "closed"
         sess.ended_at = now
-        sess.close_reason = "RDP profile deleted"
-    _audit(db, admin.id, "RDP_PROFILE_DELETED", prof.name, f"id={prof.id}, closed_sessions={len(active_sessions)}")
+    _audit(
+        db,
+        admin.id,
+        "RDP_PROFILE_DELETED",
+        prof.name,
+        (
+            f"id={prof.id}, closed_sessions={len(active_sessions)}, "
+            f"revoked_tokens={revoked_count}, pending_revocations={pending_count}, "
+            f"failed_cleanups={failed_count}"
+        ),
+    )
     db.delete(prof)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete RDP profile due to a database error.",
+        )
 
 
 @router.post("/profiles/{profile_id}/favorite")

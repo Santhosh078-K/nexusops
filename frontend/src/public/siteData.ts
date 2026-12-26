@@ -163,7 +163,7 @@ export const FEATURES: FeatureItem[] = [
     id: "audit",
     title: "Audit Logs",
     description:
-      "Track authentication, playbook approvals, remote sessions, software deployments, and RBAC changes in an immutable trail.",
+      "Track authentication, playbook approvals, remote sessions, software deployments, and RBAC changes in a centralized audit trail.",
     category: "security",
     status: "Available",
     icon: ShieldCheck,

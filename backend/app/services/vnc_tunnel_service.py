@@ -20,7 +20,10 @@ from app.models.models import (
     SshHostFingerprint,
     VncSession,
 )
-from app.services.guacamole_service import revoke_guacamole_token
+from app.services.guacamole_service import (
+    retry_pending_guacamole_revocations,
+    revoke_guacamole_token,
+)
 from app.services.onboarding_service import SSH_KEY_DIR
 from app.services.software_service import redact_secrets
 from app.services.terminal_service import (
@@ -415,6 +418,7 @@ async def close_all_vnc_ssh_tunnels() -> None:
 
 async def reap_abandoned_vnc_sessions(db: Session) -> int:
     """Close active VNC sessions whose managed SSH tunnel died or exceeded max TTL."""
+    await retry_pending_guacamole_revocations()
     now = datetime.now(timezone.utc)
     max_seconds = max(60, int(get_settings().VNC_SESSION_MAX_SECONDS))
     active_rows = db.query(VncSession).filter(VncSession.status == "active").all()

@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
-from app.models.models import InventoryGroup, InventoryHost, Job, Playbook, User
+from app.core.worker_id import build_job_lock_owner, is_owned_by_worker
+from app.models.models import InventoryGroup, InventoryHost, Job, JobResult, Playbook, User
 from app.services.playbook_service import execute_playbook
 
 _cancel_events: Dict[int, threading.Event] = {}
@@ -21,28 +22,69 @@ def request_job_cancellation(job_id: int) -> None:
             ev.set()
 
 
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
 def recover_stale_playbook_jobs(
     db: Session,
     max_age_minutes: int | None = None,
     recover_all_inflight: bool = False,
+    worker_owner: str | None = None,
 ) -> int:
-    """Mark abandoned running (and on startup, queued) playbook jobs as failed."""
+    """Recover abandoned playbook jobs using worker ownership and lease expiration.
+
+    Never marks another worker's actively leased job as failed while its lease is fresh.
+    """
     now = datetime.now(timezone.utc)
-    if recover_all_inflight:
-        stale = db.query(Job).filter(Job.status.in_(["queued", "running"])).all()
-    else:
-        if max_age_minutes is None:
-            max_age_minutes = get_settings().JOB_STALE_TIMEOUT_MINUTES
-        cutoff = now - timedelta(minutes=max_age_minutes)
-        stale = db.query(Job).filter(Job.status == "running", Job.started_at < cutoff).all()
-    for job in stale:
-        job.status = "failed"
-        job.completed_at = now
-        job.locked_by = None
-        job.locked_at = None
-    if stale:
+    if max_age_minutes is None:
+        max_age_minutes = get_settings().JOB_STALE_TIMEOUT_MINUTES
+    cutoff = now - timedelta(minutes=max_age_minutes)
+    candidates = db.query(Job).filter(Job.status.in_(["queued", "running"])).all()
+    recovered = 0
+    for job in candidates:
+        lease_ts = _as_utc(job.locked_at) or _as_utc(job.started_at)
+        owned_by_us = is_owned_by_worker(job.locked_by, worker_owner)
+        unowned = job.locked_by is None
+        lease_expired = lease_ts is not None and lease_ts < cutoff
+
+        should_recover = False
+        reason = "Recovered stale playbook job after worker lease timeout."
+        if recover_all_inflight:
+            if owned_by_us:
+                should_recover = True
+                reason = f"Recovered orphaned playbook job owned by restarted worker ({worker_owner})."
+            elif lease_expired:
+                should_recover = True
+                reason = "Recovered expired playbook job after worker restart."
+            elif unowned and job.status == "queued" and job.started_at is None:
+                # Only recover unowned queued jobs that are not locked by any active worker.
+                should_recover = False
+        else:
+            if job.status == "running" and lease_expired:
+                should_recover = True
+                reason = "Recovered stale playbook job after worker lease timeout."
+
+        if should_recover:
+            job.status = "failed"
+            job.completed_at = now
+            job.locked_by = None
+            job.locked_at = None
+            if not job.results:
+                db.add(
+                    JobResult(
+                        job_id=job.id,
+                        hostname="system",
+                        status="failed",
+                        error_message=reason,
+                    )
+                )
+            recovered += 1
+    if recovered:
         db.commit()
-    return len(stale)
+    return recovered
 
 
 def resolve_target_hosts(
@@ -117,7 +159,7 @@ def run_playbook_job_async(
 ) -> None:
     db: Session = SessionLocal()
     cancel_ev = threading.Event()
-    worker_id = f"playbook-worker-{threading.get_ident()}"
+    worker_id = build_job_lock_owner("playbook")
     with _events_lock:
         _cancel_events[job_id] = cancel_ev
     try:

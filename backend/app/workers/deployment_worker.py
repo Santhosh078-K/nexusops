@@ -1,6 +1,6 @@
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -8,6 +8,7 @@ import ansible_runner
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.core.worker_id import build_job_lock_owner, is_owned_by_worker
 from app.models.models import (
     InventoryHost,
     SoftwareDeployment,
@@ -27,25 +28,69 @@ _LINUX_VERIFY_TASK = "Verify package installation via dpkg-query"
 _WINDOWS_VERIFY_TASK = "Verify installation completed"
 
 
-def recover_stale_deployments(db) -> int:
-    """Mark orphaned queued/running software deployments as failed after server restart."""
+def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def recover_stale_deployments(
+    db,
+    max_age_minutes: Optional[int] = None,
+    recover_all_inflight: bool = False,
+    worker_owner: Optional[str] = None,
+) -> int:
+    """Recover abandoned software deployments using worker ownership and lease expiration.
+
+    Never marks another worker's actively leased deployment as failed while its lease is fresh.
+    """
     now = datetime.now(timezone.utc)
-    stale = (
+    if max_age_minutes is None:
+        max_age_minutes = settings.JOB_STALE_TIMEOUT_MINUTES
+    cutoff = now - timedelta(minutes=max_age_minutes)
+    candidates = (
         db.query(SoftwareDeployment)
         .filter(SoftwareDeployment.status.in_(["queued", "running"]))
         .all()
     )
-    for dep in stale:
-        dep.status = "failed"
-        dep.completed_at = now
-        for r in dep.results:
-            if r.status in ("queued", "running"):
-                r.status = "failed"
-                r.verification_status = "failed"
-                r.error_message = "Recovered orphaned deployment after server restart."
-    if stale:
+    recovered = 0
+    for dep in candidates:
+        lease_ts = _as_utc(dep.locked_at) or _as_utc(dep.started_at) or _as_utc(dep.created_at)
+        owned_by_us = is_owned_by_worker(dep.locked_by, worker_owner)
+        unowned = dep.locked_by is None
+        lease_expired = lease_ts is not None and lease_ts < cutoff
+
+        should_recover = False
+        reason = "Recovered orphaned deployment after worker lease expiration."
+        if recover_all_inflight:
+            if owned_by_us:
+                should_recover = True
+                reason = f"Recovered orphaned deployment owned by restarted worker ({worker_owner})."
+            elif lease_expired:
+                should_recover = True
+                reason = "Recovered expired deployment after worker restart."
+            elif unowned and dep.status == "queued" and (_as_utc(dep.created_at) or now) < cutoff:
+                should_recover = True
+                reason = "Recovered orphaned queued deployment after worker restart."
+        else:
+            if dep.status == "running" and lease_expired:
+                should_recover = True
+                reason = "Recovered stale deployment after worker lease timeout."
+
+        if should_recover:
+            dep.status = "failed"
+            dep.completed_at = now
+            dep.locked_by = None
+            dep.locked_at = None
+            for r in dep.results:
+                if r.status in ("queued", "running"):
+                    r.status = "failed"
+                    r.verification_status = "failed"
+                    r.error_message = reason
+            recovered += 1
+    if recovered:
         db.commit()
-    return len(stale)
+    return recovered
 
 
 def request_deployment_cancel(deployment_id: int) -> None:
@@ -128,9 +173,32 @@ def _evaluate_host_deployment_outcome(
 def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]] = None) -> None:
     cancel_event = threading.Event()
     _CANCEL_FLAGS[deployment_id] = cancel_event
+    worker_id = build_job_lock_owner("deployment")
 
     db = SessionLocal()
     try:
+        now = datetime.now(timezone.utc)
+        claimed = (
+            db.query(SoftwareDeployment)
+            .filter(
+                SoftwareDeployment.id == deployment_id,
+                SoftwareDeployment.status == "queued",
+                SoftwareDeployment.locked_by.is_(None),
+            )
+            .update(
+                {
+                    "status": "running",
+                    "started_at": now,
+                    "locked_by": worker_id,
+                    "locked_at": now,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.commit()
+        if claimed == 0:
+            return
+
         deployment = db.query(SoftwareDeployment).filter(SoftwareDeployment.id == deployment_id).first()
         if not deployment or deployment.status == "cancelled":
             return
@@ -270,6 +338,14 @@ def run_deployment_job(deployment_id: int, target_hostnames: Optional[List[str]]
                     r.error_message = redact_secrets(str(exc))
             db.commit()
     finally:
+        try:
+            db.query(SoftwareDeployment).filter(
+                SoftwareDeployment.id == deployment_id,
+                SoftwareDeployment.locked_by == worker_id,
+            ).update({"locked_by": None, "locked_at": None}, synchronize_session=False)
+            db.commit()
+        except Exception:
+            db.rollback()
         _CANCEL_FLAGS.pop(deployment_id, None)
         db.close()
 

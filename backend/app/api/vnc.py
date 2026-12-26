@@ -785,17 +785,56 @@ async def delete_vnc_profile(
         .all()
     )
     now = datetime.now(timezone.utc)
+    revoked_count = 0
+    pending_count = 0
+    tunnels_closed = 0
+    failed_cleanups = 0
     for sess in active_sessions:
-        await revoke_guacamole_token(sess.session_uuid)
-        await close_vnc_ssh_tunnel(sess.session_uuid)
+        issues = []
+        try:
+            if await revoke_guacamole_token(sess.session_uuid):
+                revoked_count += 1
+            else:
+                pending_count += 1
+                issues.append("token revocation pending")
+        except Exception:
+            failed_cleanups += 1
+            issues.append("token revocation failed")
+        try:
+            if await close_vnc_ssh_tunnel(sess.session_uuid):
+                tunnels_closed += 1
+            sess.tunnel_id = None
+            sess.tunnel_local_port = None
+        except Exception:
+            failed_cleanups += 1
+            issues.append("tunnel cleanup failed")
         sess.status = "closed"
         sess.ended_at = now
-        sess.tunnel_id = None
-        sess.tunnel_local_port = None
-        sess.close_reason = "VNC profile deleted"
-    _audit(db, admin.id, "VNC_PROFILE_DELETED", prof.name, f"id={prof.id}, closed_sessions={len(active_sessions)}")
+        sess.close_reason = (
+            f"VNC profile deleted ({', '.join(issues)})"
+            if issues
+            else "VNC profile deleted"
+        )
+    _audit(
+        db,
+        admin.id,
+        "VNC_PROFILE_DELETED",
+        prof.name,
+        (
+            f"id={prof.id}, closed_sessions={len(active_sessions)}, "
+            f"revoked_tokens={revoked_count}, pending_revocations={pending_count}, "
+            f"tunnels_closed={tunnels_closed}, failed_cleanups={failed_cleanups}"
+        ),
+    )
     db.delete(prof)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete VNC profile due to a database error.",
+        )
 
 
 @router.post("/profiles/{profile_id}/favorite")

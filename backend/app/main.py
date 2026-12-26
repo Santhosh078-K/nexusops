@@ -17,14 +17,16 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         init_db(db)
+        from app.core.worker_id import get_worker_instance_id
         from app.services.terminal_service import recover_stale_remote_access_state
         from app.workers.connectivity_worker import recover_stale_jobs
         from app.workers.deployment_worker import recover_stale_deployments
         from app.workers.playbook_worker import recover_stale_playbook_jobs
 
-        recover_stale_jobs(db, recover_all_inflight=True)
-        recover_stale_playbook_jobs(db, recover_all_inflight=True)
-        recover_stale_deployments(db)
+        worker_owner = get_worker_instance_id()
+        recover_stale_jobs(db, recover_all_inflight=True, worker_owner=worker_owner)
+        recover_stale_playbook_jobs(db, recover_all_inflight=True, worker_owner=worker_owner)
+        recover_stale_deployments(db, recover_all_inflight=True, worker_owner=worker_owner)
         recover_stale_remote_access_state(db)
     finally:
         db.close()

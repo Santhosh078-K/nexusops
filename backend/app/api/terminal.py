@@ -783,6 +783,8 @@ async def delete_connection_profile(
     from app.services.vnc_tunnel_service import close_vnc_ssh_tunnel
 
     prof = _get_owned_profile(db, profile_id, admin)
+    tunnels_stopped = 0
+    tunnel_failures = 0
     # Tear down active SSH tunnel profiles referencing this SSH credential profile
     tun_profs = (
         db.query(SshTunnelProfile)
@@ -791,12 +793,22 @@ async def delete_connection_profile(
     )
     for tp in tun_profs:
         if tp.active_tunnel_id:
-            await stop_active_tunnel_async(tp.active_tunnel_id)
-            tp.active_tunnel_id = None
-            tp.status = "stopped"
+            try:
+                await stop_active_tunnel_async(tp.active_tunnel_id)
+                tp.active_tunnel_id = None
+                tp.status = "stopped"
+                tunnels_stopped += 1
+            except Exception as exc:
+                tunnel_failures += 1
+                tp.status = "failed"
+                tp.last_error = f"Cleanup failed after SSH profile deletion: {type(exc).__name__}"
         tp.profile_id = None
 
     # Tear down active VNC sessions tunneling through this SSH profile
+    vnc_sessions_closed = 0
+    vnc_tokens_revoked = 0
+    vnc_tokens_pending = 0
+    vnc_cleanups_failed = 0
     vnc_prof_ids = [
         vp.id
         for vp in db.query(VncConnectionProfile.id)
@@ -811,17 +823,52 @@ async def delete_connection_profile(
             .all()
         )
         for vs in vnc_sessions:
-            await revoke_guacamole_token(vs.session_uuid)
-            await close_vnc_ssh_tunnel(vs.session_uuid)
+            issues = []
+            try:
+                if await revoke_guacamole_token(vs.session_uuid):
+                    vnc_tokens_revoked += 1
+                else:
+                    vnc_tokens_pending += 1
+                    issues.append("token revocation pending")
+            except Exception:
+                vnc_cleanups_failed += 1
+                issues.append("token revocation failed")
+            try:
+                await close_vnc_ssh_tunnel(vs.session_uuid)
+                vs.tunnel_id = None
+                vs.tunnel_local_port = None
+            except Exception:
+                vnc_cleanups_failed += 1
+                issues.append("tunnel cleanup failed")
             vs.status = "closed"
             vs.ended_at = now
-            vs.tunnel_id = None
-            vs.tunnel_local_port = None
-            vs.close_reason = "Referenced SSH profile deleted"
+            vs.close_reason = (
+                f"Referenced SSH profile deleted ({', '.join(issues)})"
+                if issues
+                else "Referenced SSH profile deleted"
+            )
+            vnc_sessions_closed += 1
 
-    _audit(db, admin.id, "SSH_PROFILE_DELETED", prof.name, f"id={prof.id}")
+    _audit(
+        db,
+        admin.id,
+        "SSH_PROFILE_DELETED",
+        prof.name,
+        (
+            f"id={prof.id}, tunnels_stopped={tunnels_stopped}, tunnel_failures={tunnel_failures}, "
+            f"vnc_sessions_closed={vnc_sessions_closed}, vnc_tokens_revoked={vnc_tokens_revoked}, "
+            f"vnc_tokens_pending={vnc_tokens_pending}, failed_cleanups={vnc_cleanups_failed}"
+        ),
+    )
     db.delete(prof)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete SSH connection profile due to a database error.",
+        )
 
 
 @router.post("/api/terminal/profiles/{profile_id}/favorite")

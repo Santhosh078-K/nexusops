@@ -15,6 +15,8 @@ from app.core.config import get_settings
 # Ephemeral in-memory map (session_uuid -> authToken) solely for best-effort revocation on close.
 # Raw Guacamole auth tokens are NEVER persisted in SQLite or written to logs.
 _ACTIVE_RDP_TOKENS: Dict[str, str] = {}
+# Tokens whose revocation failed (e.g., Guacamole temporarily unavailable) and should be retried.
+_PENDING_REVOCATIONS: Dict[str, str] = {}
 
 
 class GuacamoleError(Exception):
@@ -56,16 +58,31 @@ def _is_internal_docker_url(url: str) -> bool:
 
 def clear_active_rdp_tokens() -> None:
     _ACTIVE_RDP_TOKENS.clear()
+    _PENDING_REVOCATIONS.clear()
+
+
+def is_token_revocation_pending(session_uuid: str) -> bool:
+    return session_uuid in _PENDING_REVOCATIONS
+
+
+def get_pending_revocation_count() -> int:
+    return len(_PENDING_REVOCATIONS)
 
 
 async def revoke_guacamole_token(session_uuid: str) -> bool:
-    """Best-effort revocation of an active Guacamole auth token via DELETE /api/tokens/{token}."""
-    token = _ACTIVE_RDP_TOKENS.pop(session_uuid, None)
+    """Revoke an active Guacamole auth token via DELETE /api/tokens/{token}.
+
+    If Guacamole is unavailable or returns an unexpected error status, the token
+    is retained in an in-memory retry queue so cleanup can be retried later.
+    Raw tokens are never persisted to SQLite or written to logs.
+    """
+    token = _ACTIVE_RDP_TOKENS.pop(session_uuid, None) or _PENDING_REVOCATIONS.pop(session_uuid, None)
     if not token:
         return False
     settings = get_settings()
     guac_url = settings.GUACAMOLE_URL.strip().rstrip("/")
     if not guac_url:
+        _PENDING_REVOCATIONS[session_uuid] = token
         return False
     try:
         async with httpx.AsyncClient(
@@ -74,9 +91,27 @@ async def revoke_guacamole_token(session_uuid: str) -> bool:
         ) as client:
             resp = await client.delete(f"{guac_url}/api/tokens/{quote(token, safe='')}")
             # 200/204 = revoked now; 404 = already expired or invalidated on Guacamole.
-            return resp.status_code in {200, 204, 404}
+            if resp.status_code in {200, 204, 404}:
+                return True
+            _PENDING_REVOCATIONS[session_uuid] = token
+            return False
     except httpx.HTTPError:
+        _PENDING_REVOCATIONS[session_uuid] = token
         return False
+
+
+async def retry_pending_guacamole_revocations() -> dict:
+    """Retry any Guacamole token revocations that previously failed."""
+    pending_ids = list(_PENDING_REVOCATIONS.keys())
+    revoked = 0
+    for session_uuid in pending_ids:
+        if await revoke_guacamole_token(session_uuid):
+            revoked += 1
+    return {
+        "attempted": len(pending_ids),
+        "revoked": revoked,
+        "remaining": len(_PENDING_REVOCATIONS),
+    }
 
 
 def encrypt_guacamole_json(payload: dict, hex_key: str) -> str:

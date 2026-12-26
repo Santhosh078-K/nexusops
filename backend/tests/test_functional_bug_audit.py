@@ -107,7 +107,7 @@ def test_schedule_api_validation_update_and_dispatch(client: TestClient):
         if not pb:
             pb = Playbook(
                 name="audit_fix_pb",
-                file_path="audits/linux_system_info_audit.yml",
+                file_path="audits/audit_fix_pb.yml",
                 category="audits",
                 os_compatibility="linux",
                 approved=True,
