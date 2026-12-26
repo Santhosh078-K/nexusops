@@ -316,11 +316,15 @@ def acquire_job_lock(db: Session, job_id: int, worker_id: str) -> bool:
     return updated == 1
 
 
-def release_job_lock(db: Session, job_id: int) -> None:
-    db.query(Job).filter(Job.id == job_id).update(
+def release_job_lock(db: Session, job_id: int, worker_id: Optional[str] = None) -> bool:
+    query = db.query(Job).filter(Job.id == job_id)
+    if worker_id is not None:
+        query = query.filter(Job.locked_by == worker_id)
+    updated = query.update(
         {"locked_by": None, "locked_at": None}, synchronize_session=False
     )
     db.commit()
+    return updated == 1
 
 
 def create_notification(

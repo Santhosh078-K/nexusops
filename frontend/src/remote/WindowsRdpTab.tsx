@@ -337,9 +337,9 @@ export function WindowsRdpTab({
   return (
     <div className="space-y-4">
       {/* Honest 3-Tier Gateway Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#0c1526] border border-slate-800/80 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-nx-surface border border-nx text-xs">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+          <span className="inline-flex items-center gap-1.5 font-medium text-nx-secondary">
             <span
               className={`h-2 w-2 rounded-full ${
                 gatewayHealth?.configured ? "bg-emerald-400" : "bg-amber-400"
@@ -348,7 +348,7 @@ export function WindowsRdpTab({
             1. Gateway Config: {gatewayHealth?.configured ? "Set" : "Missing"}
           </span>
           <span className="text-slate-600">|</span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+          <span className="inline-flex items-center gap-1.5 font-medium text-nx-secondary">
             <span
               className={`h-2 w-2 rounded-full ${
                 gatewayHealth?.reachable && gatewayHealth.api_tokens_status === "ready"
@@ -364,7 +364,7 @@ export function WindowsRdpTab({
               : gatewayHealth?.api_tokens_status || "Unknown"}
           </span>
           <span className="text-slate-600">|</span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+          <span className="inline-flex items-center gap-1.5 font-medium text-nx-secondary">
             <span
               className={`h-2 w-2 rounded-full ${
                 activeTabs.length > 0 ? "bg-emerald-400" : "bg-slate-600"
@@ -378,14 +378,14 @@ export function WindowsRdpTab({
           <button
             onClick={() => runGatewayCheck(true)}
             disabled={checkingGateway}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary border border-nx"
           >
             {checkingGateway ? <LoaderCircle size={13} className="animate-spin" /> : <Activity size={13} />}
             Test Gateway
           </button>
           <button
             onClick={() => setShowHistory((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary border border-nx"
           >
             <History size={13} /> History
           </button>
@@ -400,7 +400,7 @@ export function WindowsRdpTab({
       </div>
 
       {gatewayHealth && !gatewayHealth.configured && (
-        <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
+        <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2.5">
           <AlertTriangle size={15} className="shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold">Apache Guacamole is not configured.</span>{" "}
@@ -416,7 +416,7 @@ export function WindowsRdpTab({
       )}
 
       {gatewayHealth?.configured && !gatewayHealth.public_url_browser_safe && (
-        <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
+        <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
           <AlertTriangle size={14} />
           <code className="font-mono">GUACAMOLE_PUBLIC_URL</code> appears to use a Docker-internal hostname.
           Set it to a browser-reachable HTTPS URL.
@@ -443,7 +443,7 @@ export function WindowsRdpTab({
 
       {/* Active RDP Session Tabs Strip (when sessions exist) */}
       {activeTabs.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0c1526] border border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-nx-surface border border-nx">
           <div className="flex items-center gap-1 overflow-x-auto">
             {activeTabs.map((t) => (
               <div
@@ -454,8 +454,8 @@ export function WindowsRdpTab({
                 }}
                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer shrink-0 ${
                   !showProfilesWhileActive && t.sessionUuid === activeTabUuid
-                    ? "bg-blue-600/20 text-white border border-blue-500/40"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-transparent"
+                    ? "bg-blue-600/20 text-nx-text border border-blue-500/40"
+                    : "text-nx-muted hover:text-nx-secondary hover:bg-nx-chip border border-transparent"
                 }`}
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
@@ -465,7 +465,7 @@ export function WindowsRdpTab({
                     e.stopPropagation();
                     handleCloseTab(t);
                   }}
-                  className="text-slate-500 hover:text-rose-400"
+                  className="text-nx-subtle-text hover:text-rose-400"
                 >
                   <X size={12} />
                 </button>
@@ -475,7 +475,7 @@ export function WindowsRdpTab({
           <div className="flex items-center gap-2 text-xs">
             <button
               onClick={() => setShowProfilesWhileActive((v) => !v)}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
+              className="px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
             >
               {showProfilesWhileActive ? "Back to Desktop" : "Manage Profiles"}
             </button>
@@ -489,7 +489,7 @@ export function WindowsRdpTab({
                 </button>
                 <button
                   onClick={() => setFullscreen((v) => !v)}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
                   title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
                 >
                   {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
@@ -511,8 +511,8 @@ export function WindowsRdpTab({
         }
       >
         {fullscreen && activeTab && (
-          <div className="flex items-center justify-between px-4 py-2 bg-[#0c1526] border-b border-slate-800 text-xs">
-            <span className="text-white font-semibold">{activeTab.title} ({activeTab.hostname})</span>
+          <div className="flex items-center justify-between px-4 py-2 bg-nx-surface border-b border-nx text-xs">
+            <span className="text-nx-text font-semibold">{activeTab.title} ({activeTab.hostname})</span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => handleCloseTab(activeTab)}
@@ -522,7 +522,7 @@ export function WindowsRdpTab({
               </button>
               <button
                 onClick={() => setFullscreen(false)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 text-slate-200"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-nx-chip text-nx-secondary"
               >
                 <Minimize2 size={13} /> Exit Fullscreen
               </button>
@@ -549,16 +549,16 @@ export function WindowsRdpTab({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="relative flex-1 max-w-sm">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-nx-subtle-text" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search Windows RDP profiles..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-[#0c1526] border border-slate-800 text-white"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-nx-surface border border-nx text-nx-text"
               />
             </div>
             <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-lg bg-[#0c1526] border border-slate-800 p-0.5 text-xs">
+              <div className="inline-flex rounded-lg bg-nx-surface border border-nx p-0.5 text-xs">
                 {(
                   [
                     ["all", "All"],
@@ -570,7 +570,7 @@ export function WindowsRdpTab({
                     key={id}
                     onClick={() => setViewMode(id)}
                     className={`px-3 py-1.5 rounded-md ${
-                      viewMode === id ? "bg-blue-600/20 text-blue-300 font-medium" : "text-slate-400"
+                      viewMode === id ? "bg-blue-600/20 text-blue-300 font-medium" : "text-nx-muted"
                     }`}
                   >
                     {label}
@@ -582,7 +582,7 @@ export function WindowsRdpTab({
                   await onRefresh();
                   await loadSessions();
                 }}
-                className="p-2 rounded-lg bg-[#0c1526] border border-slate-800 text-slate-300 hover:bg-slate-800"
+                className="p-2 rounded-lg bg-nx-surface border border-nx text-nx-secondary hover:bg-nx-chip"
                 title="Refresh"
               >
                 <RefreshCw size={14} />
@@ -590,10 +590,10 @@ export function WindowsRdpTab({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+          <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#08101f] text-slate-400 uppercase text-[11px] border-b border-slate-800">
+                <thead className="bg-nx-subtle text-nx-muted uppercase text-[11px] border-b border-nx">
                   <tr>
                     <th className="py-3 px-4 font-medium">Profile</th>
                     <th className="py-3 px-4 font-medium">Windows Host</th>
@@ -603,10 +603,10 @@ export function WindowsRdpTab({
                     <th className="py-3 px-4 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-nx-divider">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                      <td colSpan={6} className="py-12 text-center text-sm text-nx-subtle-text">
                         <Monitor size={24} className="mx-auto mb-2 text-slate-700" />
                         {hosts.length === 0
                           ? "No Windows hosts found in inventory yet."
@@ -615,7 +615,7 @@ export function WindowsRdpTab({
                     </tr>
                   ) : (
                     filtered.map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-800/25">
+                      <tr key={p.id} className="hover:bg-nx-chip">
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
                             <button
@@ -632,30 +632,30 @@ export function WindowsRdpTab({
                             >
                               <Star size={15} fill={p.is_favorite ? "currentColor" : "none"} />
                             </button>
-                            <span className="text-[13px] font-semibold text-white">{p.name}</span>
+                            <span className="text-[13px] font-semibold text-nx-text">{p.name}</span>
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="text-slate-200 font-medium">{p.hostname || `host#${p.host_id}`}</div>
-                          <div className="text-[11px] text-slate-400 font-mono">{p.ip_address || "—"}:{p.rdp_port}</div>
+                          <div className="text-nx-secondary font-medium">{p.hostname || `host#${p.host_id}`}</div>
+                          <div className="text-[11px] text-nx-muted font-mono">{p.ip_address || "—"}:{p.rdp_port}</div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-mono text-slate-200">
+                          <div className="font-mono text-nx-secondary">
                             {p.domain ? `${p.domain}\\` : ""}{p.username}
                           </div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-[11px] text-nx-muted">
                             {p.has_password ? "Password saved" : "Prompt at sign-in"}
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="text-slate-300">{p.resolution} • {p.color_depth}-bit</div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-nx-secondary">{p.resolution} • {p.color_depth}-bit</div>
+                          <div className="text-[11px] text-nx-muted">
                             {p.nla_enabled ? "NLA" : "Any security"}
                             {p.clipboard_enabled ? " • Clipboard" : ""}
                             {p.file_transfer_enabled ? " • Drive" : ""}
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-400">
+                        <td className="py-3.5 px-4 text-nx-muted">
                           {formatRelativeTime(p.last_connected_at)}
                         </td>
                         <td className="py-3.5 px-4">
@@ -672,12 +672,12 @@ export function WindowsRdpTab({
                               onClick={() => handleTestTcp(p)}
                               disabled={busyId === `tcp-${p.id}`}
                               title="TCP port check only (does not test RDP login)"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-amber-700 dark:text-amber-300"
                             >
                               {busyId === `tcp-${p.id}` ? <LoaderCircle size={13} className="animate-spin" /> : <Cable size={13} />}
                               TCP
                             </button>
-                            <button onClick={() => openEdit(p)} title="Edit" className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+                            <button onClick={() => openEdit(p)} title="Edit" className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary">
                               <Pencil size={13} />
                             </button>
                             <button
@@ -691,7 +691,7 @@ export function WindowsRdpTab({
                                 }
                               }}
                               title="Duplicate"
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                              className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
                             >
                               <Copy size={13} />
                             </button>
@@ -701,7 +701,7 @@ export function WindowsRdpTab({
                                 setDeleteTarget(p);
                               }}
                               title="Delete"
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400"
+                              className="p-1.5 rounded-lg bg-nx-chip hover:bg-rose-500/20 text-rose-700 dark:text-rose-400"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -719,18 +719,18 @@ export function WindowsRdpTab({
 
       {/* Collapsible RDP Session History */}
       {showHistory && (
-        <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden text-xs">
-          <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
+        <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden text-xs">
+          <div className="px-4 py-2.5 border-b border-nx flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-nx-text uppercase tracking-wider">
               RDP Session History ({sessions.length})
             </h3>
-            <button onClick={loadSessions} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 text-slate-300">
+            <button onClick={loadSessions} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-nx-chip text-nx-secondary">
               <RefreshCw size={12} /> Refresh
             </button>
           </div>
           <div className="overflow-x-auto max-h-56">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800">
+              <thead className="bg-nx-subtle text-nx-muted border-b border-nx">
                 <tr>
                   <th className="py-2 px-4">Profile / Host</th>
                   <th className="py-2 px-4">Status</th>
@@ -739,17 +739,17 @@ export function WindowsRdpTab({
                   <th className="py-2 px-4">Close Reason</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-nx-divider">
                 {sessions.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                    <td colSpan={5} className="py-6 text-center text-nx-subtle-text">
                       No RDP sessions recorded yet.
                     </td>
                   </tr>
                 ) : (
                   sessions.map((s) => (
                     <tr key={s.session_uuid}>
-                      <td className="py-2 px-4 text-slate-200">{s.profile_name || s.hostname || `host#${s.host_id}`}</td>
+                      <td className="py-2 px-4 text-nx-secondary">{s.profile_name || s.hostname || `host#${s.host_id}`}</td>
                       <td className="py-2 px-4">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] ${
@@ -757,15 +757,15 @@ export function WindowsRdpTab({
                               ? "bg-emerald-500/15 text-emerald-300"
                               : s.status === "failed"
                               ? "bg-rose-500/15 text-rose-300"
-                              : "bg-slate-800 text-slate-300"
+                              : "bg-nx-chip text-nx-secondary"
                           }`}
                         >
                           {s.status}
                         </span>
                       </td>
-                      <td className="py-2 px-4 text-slate-400">{formatRelativeTime(s.started_at)}</td>
-                      <td className="py-2 px-4 font-mono text-slate-400">{formatDuration(s.duration_seconds)}</td>
-                      <td className="py-2 px-4 text-slate-400">{s.close_reason || "—"}</td>
+                      <td className="py-2 px-4 text-nx-muted">{formatRelativeTime(s.started_at)}</td>
+                      <td className="py-2 px-4 font-mono text-nx-muted">{formatDuration(s.duration_seconds)}</td>
+                      <td className="py-2 px-4 text-nx-muted">{s.close_reason || "—"}</td>
                     </tr>
                   ))
                 )}
@@ -780,48 +780,48 @@ export function WindowsRdpTab({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-lg bg-[#0c1526] border border-slate-700 rounded-2xl p-6 space-y-4 text-xs my-8"
+            className="w-full max-w-lg bg-nx-surface border border-nx rounded-2xl p-6 space-y-4 text-xs my-8"
           >
             <div className="flex justify-between items-center">
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-base font-bold text-nx-text">
                 {editing ? "Edit Windows RDP Profile" : "New Windows RDP Profile"}
               </h3>
-              <button type="button" onClick={() => setShowModal(false)} className="text-slate-400"><X size={18} /></button>
+              <button type="button" onClick={() => setShowModal(false)} className="text-nx-muted"><X size={18} /></button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-slate-300 mb-1 font-medium">Profile Name</label>
-                <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                <label className="block text-nx-secondary mb-1 font-medium">Profile Name</label>
+                <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Windows Host</label>
-                <select value={hostId} onChange={(e) => setHostId(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                <label className="block text-nx-secondary mb-1 font-medium">Windows Host</label>
+                <select value={hostId} onChange={(e) => setHostId(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                   {hosts.map((h) => (
                     <option key={h.id} value={h.id}>{h.hostname} ({h.ip_address})</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">RDP Port</label>
-                <input required type="number" min={1} max={65535} value={rdpPort} onChange={(e) => setRdpPort(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                <label className="block text-nx-secondary mb-1 font-medium">RDP Port</label>
+                <input required type="number" min={1} max={65535} value={rdpPort} onChange={(e) => setRdpPort(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Username</label>
-                <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                <label className="block text-nx-secondary mb-1 font-medium">Username</label>
+                <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Domain (optional)</label>
-                <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="CORP" className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                <label className="block text-nx-secondary mb-1 font-medium">Domain (optional)</label>
+                <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="CORP" className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-slate-300 mb-1 font-medium">
-                  Password {editing?.has_password && <span className="text-emerald-400 font-normal">(saved — leave blank to keep)</span>}
+                <label className="block text-nx-secondary mb-1 font-medium">
+                  Password {editing?.has_password && <span className="text-emerald-700 dark:text-emerald-400 font-normal">(saved — leave blank to keep)</span>}
                 </label>
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to prompt at Windows sign-in" className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to prompt at Windows sign-in" className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Resolution</label>
-                <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                <label className="block text-nx-secondary mb-1 font-medium">Resolution</label>
+                <select value={resolution} onChange={(e) => setResolution(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                   <option value="1280x720">1280x720</option>
                   <option value="1366x768">1366x768</option>
                   <option value="1600x900">1600x900</option>
@@ -830,22 +830,22 @@ export function WindowsRdpTab({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Color Depth</label>
-                <select value={colorDepth} onChange={(e) => setColorDepth(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                <label className="block text-nx-secondary mb-1 font-medium">Color Depth</label>
+                <select value={colorDepth} onChange={(e) => setColorDepth(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                   <option value={16}>16-bit</option>
                   <option value={24}>24-bit</option>
                   <option value={32}>32-bit</option>
                 </select>
               </div>
             </div>
-            <div className="flex flex-wrap gap-4 pt-1 text-slate-300">
+            <div className="flex flex-wrap gap-4 pt-1 text-nx-secondary">
               <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={nlaEnabled} onChange={(e) => setNlaEnabled(e.target.checked)} />Require NLA</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={clipboardEnabled} onChange={(e) => setClipboardEnabled(e.target.checked)} />Clipboard</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={fileTransferEnabled} onChange={(e) => setFileTransferEnabled(e.target.checked)} />File Transfer</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={isFavorite} onChange={(e) => setIsFavorite(e.target.checked)} />Favourite</label>
             </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+            <div className="flex justify-end gap-2 pt-2 border-t border-nx">
+              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary">Cancel</button>
               <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">{editing ? "Save Changes" : "Create Profile"}</button>
             </div>
           </form>
@@ -854,13 +854,13 @@ export function WindowsRdpTab({
 
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
-            <h3 className="text-base font-bold text-white">Delete RDP Profile</h3>
-            <p className="text-slate-400 text-sm">Delete <span className="text-white font-semibold">{deleteTarget.name}</span> and its stored password?</p>
+          <div className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-4 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Delete RDP Profile</h3>
+            <p className="text-nx-muted text-sm">Delete <span className="text-nx-text font-semibold">{deleteTarget.name}</span> and its stored password?</p>
             {deleteError && (
               <div
                 role="alert"
-                className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300"
+                className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300"
               >
                 <AlertTriangle size={14} className="shrink-0 mt-0.5" />
                 <span>{deleteError}</span>
@@ -875,7 +875,7 @@ export function WindowsRdpTab({
                   setDeleteError(null);
                   setDeleteTarget(null);
                 }}
-                className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+                className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary disabled:opacity-40"
               >
                 Cancel
               </button>

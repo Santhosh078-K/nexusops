@@ -1,4 +1,3 @@
-import React from "react";
 import {
   Area,
   AreaChart,
@@ -8,6 +7,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useTheme } from "../../theme/ThemeProvider";
 import { cn } from "./GlassCard";
 
 export interface ActivityItem {
@@ -26,16 +26,16 @@ export function ActivityTimeline({
   emptyLabel?: string;
 }) {
   const dotClass = {
-    success: "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]",
-    info: "bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.7)]",
-    warning: "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]",
-    error: "bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.7)]",
+    success: "bg-emerald-500 dark:bg-emerald-400",
+    info: "bg-sky-500 dark:bg-cyan-400",
+    warning: "bg-amber-500 dark:bg-amber-400",
+    error: "bg-rose-500 dark:bg-rose-400",
     neutral: "bg-slate-400",
   };
 
   if (items.length === 0) {
     return (
-      <div className="py-8 text-center text-xs text-slate-400">{emptyLabel}</div>
+      <div className="py-8 text-center text-xs text-nx-muted">{emptyLabel}</div>
     );
   }
 
@@ -44,7 +44,7 @@ export function ActivityTimeline({
       {items.map((item) => (
         <li
           key={item.id}
-          className="flex items-start justify-between gap-3 py-1.5 border-b border-white/[0.06] last:border-0"
+          className="flex items-start justify-between gap-3 py-1.5 border-b border-nx-divider last:border-0"
         >
           <div className="flex items-start gap-2.5 min-w-0">
             <span
@@ -54,16 +54,16 @@ export function ActivityTimeline({
               )}
             />
             <div className="min-w-0">
-              <div className="text-xs text-slate-200 truncate">{item.title}</div>
+              <div className="text-xs text-nx-text truncate">{item.title}</div>
               {item.meta && (
-                <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                <div className="text-[11px] text-nx-muted truncate mt-0.5">
                   {item.meta}
                 </div>
               )}
             </div>
           </div>
           {item.time && (
-            <span className="text-[10px] text-slate-400 shrink-0 mt-0.5">
+            <span className="text-[10px] text-nx-subtle-text shrink-0 mt-0.5">
               {item.time}
             </span>
           )}
@@ -92,6 +92,13 @@ export function ResourceChart({
   height?: number;
   ySuffix?: string;
 }) {
+  const { isDark } = useTheme();
+  const gridColor = isDark ? "rgba(148,163,184,0.14)" : "rgba(15,23,42,0.1)";
+  const axisColor = isDark ? "#94a3b8" : "#475569";
+  const tooltipBg = isDark ? "rgba(11, 18, 38, 0.94)" : "rgba(255, 255, 255, 0.98)";
+  const tooltipBorder = isDark ? "rgba(125, 211, 252, 0.28)" : "rgba(15, 23, 42, 0.14)";
+  const tooltipText = isDark ? "#f1f5f9" : "#0f172a";
+
   return (
     <div style={{ height }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -99,21 +106,21 @@ export function ResourceChart({
           <defs>
             {series.map((s) => (
               <linearGradient key={s.key} id={`grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={s.color} stopOpacity={0.38} />
+                <stop offset="5%" stopColor={s.color} stopOpacity={isDark ? 0.34 : 0.24} />
                 <stop offset="95%" stopColor={s.color} stopOpacity={0.0} />
               </linearGradient>
             ))}
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
           <XAxis
             dataKey={xKey}
-            stroke="#64748b"
+            stroke={axisColor}
             fontSize={10}
             tickLine={false}
             axisLine={false}
           />
           <YAxis
-            stroke="#64748b"
+            stroke={axisColor}
             fontSize={10}
             tickLine={false}
             axisLine={false}
@@ -122,11 +129,11 @@ export function ResourceChart({
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: "rgba(9, 15, 34, 0.92)",
-              borderColor: "rgba(125, 211, 252, 0.25)",
+              backgroundColor: tooltipBg,
+              borderColor: tooltipBorder,
               borderRadius: "12px",
               fontSize: "11px",
-              color: "#e2e8f0",
+              color: tooltipText,
               backdropFilter: "blur(12px)",
             }}
           />

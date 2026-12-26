@@ -3,15 +3,22 @@ import type { DashboardStats, User } from "../types";
 const TOKEN_KEY = "nexusops_token";
 
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
 }
 
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+export function setToken(token: string, rememberMe = true): void {
+  if (rememberMe) {
+    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.setItem(TOKEN_KEY, token);
+  }
 }
 
 export function clearToken(): void {
   localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -41,13 +48,17 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-export async function login(username: string, password: string): Promise<string> {
+export async function login(
+  username: string,
+  password: string,
+  rememberMe = true
+): Promise<string> {
   const body = new URLSearchParams({ username, password });
   const data = await request<{ access_token: string }>("/api/auth/login", {
     method: "POST",
     body,
   });
-  setToken(data.access_token);
+  setToken(data.access_token, rememberMe);
   return data.access_token;
 }
 

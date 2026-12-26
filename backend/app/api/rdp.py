@@ -104,6 +104,7 @@ def _serialize_rdp_profile(
         "ip_address": host.ip_address if host else None,
         "operating_system": host.operating_system if host else None,
         "host_status": host.status if host else "unknown",
+        "host_active": bool(host.is_active) if host else False,
         "rdp_port": p.rdp_port,
         "username": p.username,
         "domain": p.domain,

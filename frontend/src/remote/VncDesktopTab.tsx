@@ -427,14 +427,14 @@ export function VncDesktopTab({
   return (
     <div className="space-y-4">
       {/* Honest 3-Tier Gateway Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#0c1526] border border-slate-800/80 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-nx-surface border border-nx text-xs">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+          <span className="inline-flex items-center gap-1.5 font-medium text-nx-secondary">
             <span className={`h-2 w-2 rounded-full ${gatewayHealth?.configured ? "bg-emerald-400" : "bg-amber-400"}`} />
             1. Gateway Config: {gatewayHealth?.configured ? "Set" : "Missing"}
           </span>
           <span className="text-slate-600">|</span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+          <span className="inline-flex items-center gap-1.5 font-medium text-nx-secondary">
             <span
               className={`h-2 w-2 rounded-full ${
                 gatewayHealth?.reachable && gatewayHealth.api_tokens_status === "ready"
@@ -450,7 +450,7 @@ export function VncDesktopTab({
               : gatewayHealth?.api_tokens_status || "Unknown"}
           </span>
           <span className="text-slate-600">|</span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-slate-200">
+          <span className="inline-flex items-center gap-1.5 font-medium text-nx-secondary">
             <span className={`h-2 w-2 rounded-full ${activeTabs.length > 0 ? "bg-emerald-400" : "bg-slate-600"}`} />
             3. VNC Sessions: {activeTabs.length > 0 ? `${activeTabs.length} active` : "None active"}
           </span>
@@ -460,14 +460,14 @@ export function VncDesktopTab({
           <button
             onClick={() => runGatewayCheck(true)}
             disabled={checkingGateway}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary border border-nx"
           >
             {checkingGateway ? <LoaderCircle size={13} className="animate-spin" /> : <Activity size={13} />}
             Test Gateway
           </button>
           <button
             onClick={() => setShowHistory((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary border border-nx"
           >
             <History size={13} /> History
           </button>
@@ -481,7 +481,7 @@ export function VncDesktopTab({
       </div>
 
       {gatewayHealth && !gatewayHealth.configured && (
-        <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2.5">
+        <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2.5">
           <AlertTriangle size={15} className="shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold">Apache Guacamole is not configured.</span>{" "}
@@ -513,7 +513,7 @@ export function VncDesktopTab({
 
       {/* Active VNC Session Tabs Strip */}
       {activeTabs.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0c1526] border border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-nx-surface border border-nx">
           <div className="flex items-center gap-1 overflow-x-auto">
             {activeTabs.map((t) => (
               <div
@@ -524,21 +524,21 @@ export function VncDesktopTab({
                 }}
                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer shrink-0 ${
                   !showProfilesWhileActive && t.sessionUuid === activeTabUuid
-                    ? "bg-blue-600/20 text-white border border-blue-500/40"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-transparent"
+                    ? "bg-blue-600/20 text-nx-text border border-blue-500/40"
+                    : "text-nx-muted hover:text-nx-secondary hover:bg-nx-chip border border-transparent"
                 }`}
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-400" />
                 <span>{t.title}</span>
                 {t.profile.read_only && (
-                  <span title="Read-only"><Eye size={12} className="text-amber-300" /></span>
+                  <span title="Read-only"><Eye size={12} className="text-amber-700 dark:text-amber-300" /></span>
                 )}
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
                     handleCloseTab(t);
                   }}
-                  className="text-slate-500 hover:text-rose-400"
+                  className="text-nx-subtle-text hover:text-rose-400"
                 >
                   <X size={12} />
                 </button>
@@ -548,25 +548,25 @@ export function VncDesktopTab({
           <div className="flex items-center gap-2 text-xs">
             <button
               onClick={() => setShowProfilesWhileActive((v) => !v)}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
+              className="px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
             >
               {showProfilesWhileActive ? "Back to Desktop" : "Manage Profiles"}
             </button>
             {activeTab && !showProfilesWhileActive && (
               <>
-                <span className="hidden md:inline text-slate-400 font-mono">
+                <span className="hidden md:inline text-nx-muted font-mono">
                   {activeTab.target} • {SERVER_LABELS[activeTab.profile.server_type]}
                 </span>
                 {activeTab.sshTunneled && (
                   <span
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
                     title={activeTab.tunnelEndpoint ? `SSH tunnel endpoint: ${activeTab.tunnelEndpoint}` : "SSH tunnel active"}
                   >
                     <Lock size={11} /> SSH Tunnel
                   </span>
                 )}
                 <span
-                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-slate-300"
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded bg-nx-chip text-nx-secondary"
                   title="Clipboard sync setting for this session"
                 >
                   <Clipboard size={12} />
@@ -575,7 +575,7 @@ export function VncDesktopTab({
                 <button
                   onClick={() => handleReconnect(activeTab)}
                   title="Reconnect"
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-300"
+                  className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-blue-700 dark:text-blue-300"
                 >
                   <RotateCcw size={13} />
                 </button>
@@ -587,7 +587,7 @@ export function VncDesktopTab({
                 </button>
                 <button
                   onClick={() => setFullscreen((v) => !v)}
-                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
                   title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
                 >
                   {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
@@ -609,15 +609,15 @@ export function VncDesktopTab({
         }
       >
         {fullscreen && activeTab && (
-          <div className="flex items-center justify-between px-4 py-2 bg-[#0c1526] border-b border-slate-800 text-xs">
-            <span className="text-white font-semibold">
+          <div className="flex items-center justify-between px-4 py-2 bg-nx-surface border-b border-nx text-xs">
+            <span className="text-nx-text font-semibold">
               {activeTab.title} ({activeTab.target})
               {activeTab.profile.read_only ? " • Read-Only" : ""}
             </span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => handleReconnect(activeTab)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 text-blue-300"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-nx-chip text-blue-700 dark:text-blue-300"
               >
                 <RotateCcw size={12} /> Reconnect
               </button>
@@ -629,7 +629,7 @@ export function VncDesktopTab({
               </button>
               <button
                 onClick={() => setFullscreen(false)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 text-slate-200"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-nx-chip text-nx-secondary"
               >
                 <Minimize2 size={13} /> Exit Fullscreen
               </button>
@@ -656,16 +656,16 @@ export function VncDesktopTab({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="relative flex-1 max-w-sm">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-nx-subtle-text" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search VNC profiles, hosts, servers..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-[#0c1526] border border-slate-800 text-white"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-nx-surface border border-nx text-nx-text"
               />
             </div>
             <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-lg bg-[#0c1526] border border-slate-800 p-0.5 text-xs">
+              <div className="inline-flex rounded-lg bg-nx-surface border border-nx p-0.5 text-xs">
                 {(
                   [
                     ["all", "All"],
@@ -677,7 +677,7 @@ export function VncDesktopTab({
                     key={id}
                     onClick={() => setViewMode(id)}
                     className={`px-3 py-1.5 rounded-md ${
-                      viewMode === id ? "bg-blue-600/20 text-blue-300 font-medium" : "text-slate-400"
+                      viewMode === id ? "bg-blue-600/20 text-blue-300 font-medium" : "text-nx-muted"
                     }`}
                   >
                     {label}
@@ -689,7 +689,7 @@ export function VncDesktopTab({
                   await onRefresh();
                   await loadSessions();
                 }}
-                className="p-2 rounded-lg bg-[#0c1526] border border-slate-800 text-slate-300 hover:bg-slate-800"
+                className="p-2 rounded-lg bg-nx-surface border border-nx text-nx-secondary hover:bg-nx-chip"
                 title="Refresh"
               >
                 <RefreshCw size={14} />
@@ -697,10 +697,10 @@ export function VncDesktopTab({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+          <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#08101f] text-slate-400 uppercase text-[11px] border-b border-slate-800">
+                <thead className="bg-nx-subtle text-nx-muted uppercase text-[11px] border-b border-nx">
                   <tr>
                     <th className="py-3 px-4 font-medium">Connection</th>
                     <th className="py-3 px-4 font-medium">Target Host</th>
@@ -710,17 +710,17 @@ export function VncDesktopTab({
                     <th className="py-3 px-4 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-nx-divider">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                      <td colSpan={6} className="py-12 text-center text-sm text-nx-subtle-text">
                         <MonitorPlay size={24} className="mx-auto mb-2 text-slate-700" />
                         No VNC desktop profiles yet. Click Add VNC Connection to add an inventory or manual host.
                       </td>
                     </tr>
                   ) : (
                     filtered.map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-800/25">
+                      <tr key={p.id} className="hover:bg-nx-chip">
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
                             <button
@@ -737,12 +737,12 @@ export function VncDesktopTab({
                               <Star size={15} fill={p.is_favorite ? "currentColor" : "none"} />
                             </button>
                             <div>
-                              <div className="text-[13px] font-semibold text-white">{p.name}</div>
+                              <div className="text-[13px] font-semibold text-nx-text">{p.name}</div>
                               <span
                                 className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
                                   p.host_source === "inventory"
                                     ? "bg-blue-500/15 text-blue-300"
-                                    : "bg-slate-800 text-slate-300"
+                                    : "bg-nx-chip text-nx-secondary"
                                 }`}
                               >
                                 {p.host_source === "inventory" ? "Inventory host" : "Manual host"}
@@ -751,15 +751,15 @@ export function VncDesktopTab({
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="text-slate-200 font-medium">{p.hostname}</div>
-                          <div className="text-[11px] font-mono text-slate-400">
+                          <div className="text-nx-secondary font-medium">{p.hostname}</div>
+                          <div className="text-[11px] font-mono text-nx-muted">
                             {p.ip_address}:{p.effective_port}
                             {p.display_number !== null ? ` (:${p.display_number})` : ""}
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="text-slate-200">{SERVER_LABELS[p.server_type]}</div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-nx-secondary">{SERVER_LABELS[p.server_type]}</div>
+                          <div className="text-[11px] text-nx-muted">
                             {p.operating_system || "Unknown OS"}
                           </div>
                         </td>
@@ -786,12 +786,12 @@ export function VncDesktopTab({
                               )}
                             </span>
                             {p.read_only && (
-                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 text-[10px]">
+                              <span className="px-1.5 py-0.5 rounded bg-nx-chip text-amber-700 dark:text-amber-300 text-[10px]">
                                 Read-only
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">
+                          <div className="text-[11px] text-nx-muted mt-0.5">
                             {p.auth_mode === "none"
                               ? "No auth"
                               : p.auth_mode === "username_password"
@@ -801,7 +801,7 @@ export function VncDesktopTab({
                             {p.color_depth}-bit
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-400">
+                        <td className="py-3.5 px-4 text-nx-muted">
                           {formatRelativeTime(p.last_connected_at)}
                         </td>
                         <td className="py-3.5 px-4">
@@ -818,12 +818,12 @@ export function VncDesktopTab({
                               onClick={() => handleTest(p)}
                               disabled={busyId === `test-${p.id}`}
                               title="Probe TCP and RFB banner (does not verify VNC login)"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-amber-700 dark:text-amber-300"
                             >
                               {busyId === `test-${p.id}` ? <LoaderCircle size={13} className="animate-spin" /> : <Cable size={13} />}
                               Test
                             </button>
-                            <button onClick={() => openEdit(p)} title="Edit" className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+                            <button onClick={() => openEdit(p)} title="Edit" className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary">
                               <Pencil size={13} />
                             </button>
                             <button
@@ -836,11 +836,11 @@ export function VncDesktopTab({
                                 }
                               }}
                               title="Duplicate"
-                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                              className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
                             >
                               <Copy size={13} />
                             </button>
-                            <button onClick={() => setDeleteTarget(p)} title="Delete" className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400">
+                            <button onClick={() => setDeleteTarget(p)} title="Delete" className="p-1.5 rounded-lg bg-nx-chip hover:bg-rose-500/20 text-rose-700 dark:text-rose-400">
                               <Trash2 size={13} />
                             </button>
                           </div>
@@ -857,18 +857,18 @@ export function VncDesktopTab({
 
       {/* Collapsible Session History */}
       {showHistory && (
-        <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden text-xs">
-          <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
+        <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden text-xs">
+          <div className="px-4 py-2.5 border-b border-nx flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-nx-text uppercase tracking-wider">
               VNC Session History ({sessions.length})
             </h3>
-            <button onClick={loadSessions} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 text-slate-300">
+            <button onClick={loadSessions} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-nx-chip text-nx-secondary">
               <RefreshCw size={12} /> Refresh
             </button>
           </div>
           <div className="overflow-x-auto max-h-56">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800">
+              <thead className="bg-nx-subtle text-nx-muted border-b border-nx">
                 <tr>
                   <th className="py-2 px-4">Profile / Host</th>
                   <th className="py-2 px-4">Destination</th>
@@ -877,18 +877,18 @@ export function VncDesktopTab({
                   <th className="py-2 px-4">Close Reason</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-nx-divider">
                 {sessions.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                    <td colSpan={5} className="py-6 text-center text-nx-subtle-text">
                       No VNC sessions recorded yet.
                     </td>
                   </tr>
                 ) : (
                   sessions.map((s) => (
                     <tr key={s.session_uuid}>
-                      <td className="py-2 px-4 text-slate-200">{s.profile_name || s.hostname}</td>
-                      <td className="py-2 px-4 font-mono text-slate-400">{s.target_host}:{s.target_port}</td>
+                      <td className="py-2 px-4 text-nx-secondary">{s.profile_name || s.hostname}</td>
+                      <td className="py-2 px-4 font-mono text-nx-muted">{s.target_host}:{s.target_port}</td>
                       <td className="py-2 px-4">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] ${
@@ -896,14 +896,14 @@ export function VncDesktopTab({
                               ? "bg-emerald-500/15 text-emerald-300"
                               : s.status === "failed"
                               ? "bg-rose-500/15 text-rose-300"
-                              : "bg-slate-800 text-slate-300"
+                              : "bg-nx-chip text-nx-secondary"
                           }`}
                         >
                           {s.status}
                         </span>
                       </td>
-                      <td className="py-2 px-4 font-mono text-slate-400">{formatDuration(s.duration_seconds)}</td>
-                      <td className="py-2 px-4 text-slate-400">{s.close_reason || "—"}</td>
+                      <td className="py-2 px-4 font-mono text-nx-muted">{formatDuration(s.duration_seconds)}</td>
+                      <td className="py-2 px-4 text-nx-muted">{s.close_reason || "—"}</td>
                     </tr>
                   ))
                 )}
@@ -918,49 +918,49 @@ export function VncDesktopTab({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-xl bg-[#0c1526] border border-slate-700 rounded-2xl p-6 space-y-4 text-xs my-8"
+            className="w-full max-w-xl bg-nx-surface border border-nx rounded-2xl p-6 space-y-4 text-xs my-8"
           >
             <div className="flex justify-between items-center">
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-base font-bold text-nx-text">
                 {editing ? "Edit VNC Connection" : "New VNC Connection"}
               </h3>
-              <button type="button" onClick={() => setShowModal(false)} className="text-slate-400"><X size={18} /></button>
+              <button type="button" onClick={() => setShowModal(false)} className="text-nx-muted"><X size={18} /></button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-slate-300 mb-1 font-medium">Connection Name</label>
-                <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. lab-ubuntu-vnc" className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                <label className="block text-nx-secondary mb-1 font-medium">Connection Name</label>
+                <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. lab-ubuntu-vnc" className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-slate-300 mb-1 font-medium">Host Source</label>
-                <div className="inline-flex rounded-lg bg-[#08101f] border border-slate-700 p-0.5">
+                <label className="block text-nx-secondary mb-1 font-medium">Host Source</label>
+                <div className="inline-flex rounded-lg bg-nx-subtle border border-nx p-0.5">
                   <button
                     type="button"
                     onClick={() => setHostSource("inventory")}
                     disabled={hosts.length === 0}
-                    className={`px-3 py-1.5 rounded-md disabled:opacity-40 ${hostSource === "inventory" ? "bg-blue-600/25 text-blue-300 font-medium" : "text-slate-400"}`}
+                    className={`px-3 py-1.5 rounded-md disabled:opacity-40 ${hostSource === "inventory" ? "bg-blue-600/25 text-blue-700 dark:text-blue-300 font-medium" : "text-nx-muted"}`}
                   >
                     Inventory Host
                   </button>
                   <button
                     type="button"
                     onClick={() => setHostSource("manual")}
-                    className={`px-3 py-1.5 rounded-md ${hostSource === "manual" ? "bg-blue-600/25 text-blue-300 font-medium" : "text-slate-400"}`}
+                    className={`px-3 py-1.5 rounded-md ${hostSource === "manual" ? "bg-blue-600/25 text-blue-700 dark:text-blue-300 font-medium" : "text-nx-muted"}`}
                   >
                     Manual Host / IP
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-[11px] text-nx-subtle-text mt-1">
                   Inventory hosts are not assumed to run VNC until tested or connected.
                 </p>
               </div>
 
               {hostSource === "inventory" ? (
                 <div className="sm:col-span-2">
-                  <label className="block text-slate-300 mb-1 font-medium">Inventory Host</label>
-                  <select value={hostId} onChange={(e) => setHostId(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                  <label className="block text-nx-secondary mb-1 font-medium">Inventory Host</label>
+                  <select value={hostId} onChange={(e) => setHostId(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                     {hosts.map((h) => (
                       <option key={h.id} value={h.id}>
                         {h.hostname} ({h.ip_address}) — {h.operating_system || h.connection_type}
@@ -970,13 +970,13 @@ export function VncDesktopTab({
                 </div>
               ) : (
                 <div className="sm:col-span-2">
-                  <label className="block text-slate-300 mb-1 font-medium">Manual Hostname / IP</label>
-                  <input required value={manualHost} onChange={(e) => setManualHost(e.target.value)} placeholder="192.168.10.50 or 127.0.0.1" className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white font-mono" />
+                  <label className="block text-nx-secondary mb-1 font-medium">Manual Hostname / IP</label>
+                  <input required value={manualHost} onChange={(e) => setManualHost(e.target.value)} placeholder="192.168.10.50 or 127.0.0.1" className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text font-mono" />
                 </div>
               )}
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">VNC Port</label>
+                <label className="block text-nx-secondary mb-1 font-medium">VNC Port</label>
                 <input
                   required
                   type="number"
@@ -985,11 +985,11 @@ export function VncDesktopTab({
                   disabled={displayNumber.trim() !== ""}
                   value={displayNumber.trim() !== "" ? 5900 + Number(displayNumber || 0) : vncPort}
                   onChange={(e) => setVncPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white disabled:opacity-60"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text disabled:opacity-60"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Display # (optional, 0–99)</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Display # (optional, 0–99)</label>
                 <input
                   type="number"
                   min={0}
@@ -997,13 +997,13 @@ export function VncDesktopTab({
                   value={displayNumber}
                   onChange={(e) => setDisplayNumber(e.target.value)}
                   placeholder="e.g. 1 → port 5901"
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">VNC Server</label>
-                <select value={serverType} onChange={(e) => setServerType(e.target.value as VncProfile["server_type"])} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                <label className="block text-nx-secondary mb-1 font-medium">VNC Server</label>
+                <select value={serverType} onChange={(e) => setServerType(e.target.value as VncProfile["server_type"])} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                   <option value="tigervnc">TigerVNC</option>
                   <option value="tightvnc">TightVNC</option>
                   <option value="realvnc">RealVNC</option>
@@ -1012,8 +1012,8 @@ export function VncDesktopTab({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Encryption Mode</label>
-                <select value={encryptionMode} onChange={(e) => setEncryptionMode(e.target.value as VncProfile["encryption_mode"])} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                <label className="block text-nx-secondary mb-1 font-medium">Encryption Mode</label>
+                <select value={encryptionMode} onChange={(e) => setEncryptionMode(e.target.value as VncProfile["encryption_mode"])} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                   <option value="standard">Standard RFB (LAN / trusted only)</option>
                   <option value="ssh_tunnel">SSH Tunnel (loopback only)</option>
                   <option value="tls_required">TLS / VeNCrypt Required (fail closed)</option>
@@ -1021,30 +1021,30 @@ export function VncDesktopTab({
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Authentication Method</label>
-                <select value={authMode} onChange={(e) => setAuthMode(e.target.value as VncProfile["auth_mode"])} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                <label className="block text-nx-secondary mb-1 font-medium">Authentication Method</label>
+                <select value={authMode} onChange={(e) => setAuthMode(e.target.value as VncProfile["auth_mode"])} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                   <option value="vnc_password">VNC Password</option>
                   <option value="username_password">Username + Password</option>
                   <option value="none">None (loopback/tunnel only)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Timeout (seconds)</label>
-                <input type="number" min={3} max={60} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                <label className="block text-nx-secondary mb-1 font-medium">Timeout (seconds)</label>
+                <input type="number" min={3} max={60} value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
               </div>
 
               {authMode === "username_password" && (
                 <div>
-                  <label className="block text-slate-300 mb-1 font-medium">Username</label>
-                  <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                  <label className="block text-nx-secondary mb-1 font-medium">Username</label>
+                  <input required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
                 </div>
               )}
 
               {authMode !== "none" && (
                 <div className={authMode === "username_password" ? "" : "sm:col-span-2"}>
-                  <label className="block text-slate-300 mb-1 font-medium">
+                  <label className="block text-nx-secondary mb-1 font-medium">
                     VNC Password{" "}
-                    {editing?.has_password && <span className="text-emerald-400 font-normal">(saved — blank keeps)</span>}
+                    {editing?.has_password && <span className="text-emerald-700 dark:text-emerald-400 font-normal">(saved — blank keeps)</span>}
                   </label>
                   <input
                     type="password"
@@ -1052,14 +1052,14 @@ export function VncDesktopTab({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Encrypted at rest via MultiFernet"
-                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Color Depth</label>
-                <select value={colorDepth} onChange={(e) => setColorDepth(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                <label className="block text-nx-secondary mb-1 font-medium">Color Depth</label>
+                <select value={colorDepth} onChange={(e) => setColorDepth(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                   <option value={8}>8-bit (low bandwidth)</option>
                   <option value={16}>16-bit</option>
                   <option value={24}>24-bit</option>
@@ -1068,12 +1068,12 @@ export function VncDesktopTab({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-slate-300 mb-1 font-medium">Compress (0–9)</label>
-                  <input type="number" min={0} max={9} value={compressLevel} onChange={(e) => setCompressLevel(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white" />
+                  <label className="block text-nx-secondary mb-1 font-medium">Compress (0–9)</label>
+                  <input type="number" min={0} max={9} value={compressLevel} onChange={(e) => setCompressLevel(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text" />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1 font-medium">Cursor</label>
-                  <select value={cursorMode} onChange={(e) => setCursorMode(e.target.value as "local" | "remote")} className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white">
+                  <label className="block text-nx-secondary mb-1 font-medium">Cursor</label>
+                  <select value={cursorMode} onChange={(e) => setCursorMode(e.target.value as "local" | "remote")} className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text">
                     <option value="local">Local</option>
                     <option value="remote">Remote</option>
                   </select>
@@ -1087,34 +1087,42 @@ export function VncDesktopTab({
                   For localhost-only VNC servers (like Kali TigerVNC <code className="font-mono">:1</code> on <code className="font-mono">127.0.0.1:5901</code>), pick a pinned SSH profile below and NexusOps will establish and clean up the SSH tunnel automatically for <code className="font-mono">guacd</code>.
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1 font-medium">SSH Tunnel Profile</label>
+                  <label className="block text-nx-secondary mb-1 font-medium">SSH Tunnel Profile</label>
                   <select
                     value={sshProfileId}
                     onChange={(e) => setSshProfileId(e.target.value ? Number(e.target.value) : "")}
-                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                   >
                     <option value="">None (manual loopback tunnel)</option>
                     {sshProfiles.map((sp) => (
-                      <option key={sp.id} value={sp.id}>
+                      <option
+                        key={sp.id}
+                        value={sp.id}
+                        disabled={sp.host_active === false && Number(sshProfileId) !== sp.id}
+                      >
                         {sp.name} — {sp.ssh_username}@{sp.ip_address || sp.hostname}:{sp.ssh_port}
-                        {sp.fingerprint_verified ? " (pinned)" : " (unpinned)"}
+                        {sp.host_active === false
+                          ? " (inactive host)"
+                          : sp.fingerprint_verified
+                          ? " (pinned)"
+                          : " (unpinned)"}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1 font-medium">Remote VNC Bind Host</label>
+                  <label className="block text-nx-secondary mb-1 font-medium">Remote VNC Bind Host</label>
                   <input
                     value={remoteVncHost}
                     onChange={(e) => setRemoteVncHost(e.target.value)}
                     placeholder="127.0.0.1"
-                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text font-mono"
                   />
                 </div>
               </div>
             )}
             {encryptionMode === "standard" && (
-              <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]">
+              <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-[11px]">
                 Standard RFB authentication is not strongly encrypted. For untrusted networks, forward VNC through an SSH Tunnel (127.0.0.1) and choose SSH Tunnel mode.
               </div>
             )}
@@ -1124,14 +1132,14 @@ export function VncDesktopTab({
               </div>
             )}
 
-            <div className="flex flex-wrap gap-4 pt-1 text-slate-300">
+            <div className="flex flex-wrap gap-4 pt-1 text-nx-secondary">
               <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={clipboardEnabled} onChange={(e) => setClipboardEnabled(e.target.checked)} />Clipboard sync</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />Read-only view</label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={isFavorite} onChange={(e) => setIsFavorite(e.target.checked)} />Favourite</label>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+            <div className="flex justify-end gap-2 pt-2 border-t border-nx">
+              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary">Cancel</button>
               <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">{editing ? "Save Changes" : "Create Connection"}</button>
             </div>
           </form>
@@ -1140,11 +1148,11 @@ export function VncDesktopTab({
 
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
-            <h3 className="text-base font-bold text-white">Delete VNC Profile</h3>
-            <p className="text-slate-400 text-sm">Delete <span className="text-white font-semibold">{deleteTarget.name}</span> and its encrypted credentials?</p>
+          <div className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-4 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Delete VNC Profile</h3>
+            <p className="text-nx-muted text-sm">Delete <span className="text-nx-text font-semibold">{deleteTarget.name}</span> and its encrypted credentials?</p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary">Cancel</button>
               <button
                 onClick={async () => {
                   try {

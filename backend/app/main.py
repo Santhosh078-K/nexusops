@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, dashboard, enterprise, inventory, jobs, onboarding_ai, playbooks, rdp, reports, software, terminal, users, vnc, zabbix
+from app.api import ai_command_center, auth, dashboard, enterprise, inventory, jobs, onboarding_ai, playbooks, rdp, reports, software, terminal, users, vnc, zabbix
 from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.init_db import init_db
@@ -27,25 +27,37 @@ async def lifespan(app: FastAPI):
         recover_stale_jobs(db, recover_all_inflight=True, worker_owner=worker_owner)
         recover_stale_playbook_jobs(db, recover_all_inflight=True, worker_owner=worker_owner)
         recover_stale_deployments(db, recover_all_inflight=True, worker_owner=worker_owner)
+        from app.services.ai.builtins import seed_ai_command_center
+        seed_ai_command_center(db)
         recover_stale_remote_access_state(db)
     finally:
         db.close()
+    retry_task = None
+    retry_stop = None
     try:
-        from app.services.guacamole_service import retry_pending_guacamole_revocations
+        from app.services.guacamole_service import (
+            retry_pending_guacamole_revocations,
+            start_revocation_retry_loop,
+        )
 
-        await retry_pending_guacamole_revocations()
+        await retry_pending_guacamole_revocations(force=True)
+        retry_task, retry_stop = start_revocation_retry_loop(interval_seconds=30.0)
     except Exception:
         pass
     try:
         yield
     finally:
-        from app.services.guacamole_service import clear_active_rdp_tokens
+        from app.services.guacamole_service import (
+            clear_active_rdp_tokens,
+            stop_revocation_retry_loop,
+        )
         from app.services.terminal_service import (
             close_all_active_connections,
             close_all_active_tunnels_async,
         )
         from app.services.vnc_tunnel_service import close_all_vnc_ssh_tunnels
 
+        await stop_revocation_retry_loop(retry_task, retry_stop)
         await close_all_vnc_ssh_tunnels()
         await close_all_active_tunnels_async()
         close_all_active_connections()
@@ -88,6 +100,7 @@ app.include_router(jobs.router)
 app.include_router(enterprise.router)
 app.include_router(zabbix.router)
 app.include_router(onboarding_ai.router)
+app.include_router(ai_command_center.router)
 app.include_router(terminal.router)
 app.include_router(rdp.router)
 app.include_router(vnc.router)

@@ -69,18 +69,18 @@ export function ArchitectureDiagram() {
           return (
             <div key={node.label} className="flex flex-col lg:flex-row items-center gap-3 flex-1 min-w-0">
               <div
-                className={`w-full p-4 rounded-2xl bg-[#0a1328] border ${node.border} text-center space-y-2 shadow-lg shadow-blue-950/30`}
+                className={`w-full p-4 rounded-2xl bg-nx-surface border ${node.border} text-center space-y-2 shadow-lg shadow-blue-950/30`}
               >
                 <div className={`inline-flex p-2.5 rounded-xl ${node.iconCls}`}>
                   <Icon size={20} />
                 </div>
-                <div className="text-sm font-semibold text-white">{node.label}</div>
-                <div className="text-[11px] text-slate-400">{node.sub}</div>
+                <div className="text-sm font-semibold text-nx-text">{node.label}</div>
+                <div className="text-[11px] text-nx-muted">{node.sub}</div>
               </div>
               {idx < CORE_PIPELINE.length - 1 && (
                 <ArrowRight
                   size={18}
-                  className="text-sky-400/70 shrink-0 rotate-90 lg:rotate-0"
+                  className="text-sky-700 dark:text-sky-400/70 shrink-0 rotate-90 lg:rotate-0"
                   aria-hidden="true"
                 />
               )}
@@ -91,7 +91,7 @@ export function ArchitectureDiagram() {
 
       {/* Integrations Grid */}
       <div className="space-y-3">
-        <h3 className="text-center text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <h3 className="text-center text-xs font-semibold uppercase tracking-wider text-nx-muted">
           Connected Protocols &amp; Integrations
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -106,19 +106,19 @@ export function ArchitectureDiagram() {
             return (
               <div
                 key={item.name}
-                className="p-4 rounded-xl bg-[#0a1328] border border-slate-800/90 flex items-start gap-3"
+                className="p-4 rounded-xl bg-nx-surface border border-nx flex items-start gap-3"
               >
-                <div className="p-2 rounded-lg bg-blue-500/15 text-sky-400 shrink-0">
+                <div className="p-2 rounded-lg bg-blue-500/15 text-sky-700 dark:text-sky-400 shrink-0">
                   <Icon size={17} />
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-white">{item.name}</span>
+                    <span className="text-sm font-semibold text-nx-text">{item.name}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${badgeCls}`}>
                       {item.badge}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400">{item.detail}</p>
+                  <p className="text-xs text-nx-muted">{item.detail}</p>
                 </div>
               </div>
             );

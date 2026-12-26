@@ -286,7 +286,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
   const statusBadge = (st: string) => {
     if (st === "valid") return "bg-emerald-500/15 text-emerald-300";
     if (st === "invalid" || st === "validation_failed") return "bg-red-500/15 text-red-300";
-    return "bg-slate-700/60 text-slate-300";
+    return "bg-slate-700/60 text-nx-secondary";
   };
 
   if (mode === "edit" || mode === "create") {
@@ -295,10 +295,10 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold text-white">
+            <h2 className="text-xl font-semibold text-nx-text">
               {mode === "create" ? "Create Playbook" : `Edit: ${selected?.name}`}
             </h2>
-            <p className="text-xs text-slate-400 font-mono mt-0.5">{editRelPath}</p>
+            <p className="text-xs text-nx-muted font-mono mt-0.5">{editRelPath}</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -306,7 +306,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                 if (dirty && !window.confirm("Discard unsaved changes?")) return;
                 setMode(selected ? "detail" : "list");
               }}
-              className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white text-sm"
+              className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary hover:text-nx-text text-sm"
             >
               Cancel
             </button>
@@ -326,11 +326,11 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-[#0a1120] border border-slate-800/80">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-nx-surface border border-nx">
           {mode === "create" && (
             <>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Playbook Name</label>
+                <label className="block text-xs text-nx-muted mb-1">Playbook Name</label>
                 <input
                   value={editName}
                   onChange={(e) => {
@@ -338,42 +338,42 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                     setDirty(true);
                   }}
                   placeholder="linux_system_audit"
-                  className="w-full px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Relative Path (.yml/.yaml)</label>
+                <label className="block text-xs text-nx-muted mb-1">Relative Path (.yml/.yaml)</label>
                 <input
                   value={editRelPath}
                   onChange={(e) => {
                     setEditRelPath(e.target.value);
                     setDirty(true);
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text font-mono"
                 />
               </div>
             </>
           )}
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Category</label>
+            <label className="block text-xs text-nx-muted mb-1">Category</label>
             <input
               value={editCategory}
               onChange={(e) => {
                 setEditCategory(e.target.value);
                 setDirty(true);
               }}
-              className="w-full px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+              className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">OS Compatibility</label>
+            <label className="block text-xs text-nx-muted mb-1">OS Compatibility</label>
             <select
               value={editOs}
               onChange={(e) => {
                 setEditOs(e.target.value);
                 setDirty(true);
               }}
-              className="w-full px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+              className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
             >
               <option value="linux">Linux</option>
               <option value="windows">Windows</option>
@@ -381,20 +381,20 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
             </select>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs text-slate-400 mb-1">Description</label>
+            <label className="block text-xs text-nx-muted mb-1">Description</label>
             <input
               value={editDesc}
               onChange={(e) => {
                 setEditDesc(e.target.value);
                 setDirty(true);
               }}
-              className="w-full px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+              className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
             />
           </div>
         </div>
 
-        <div className="rounded-xl bg-[#060b16] border border-slate-800 overflow-hidden flex font-mono text-xs">
-          <div className="py-3 px-3 bg-[#0a1120] text-slate-500 select-none text-right border-r border-slate-800">
+        <div className="rounded-xl bg-nx-subtle border border-nx overflow-hidden flex font-mono text-xs">
+          <div className="py-3 px-3 bg-nx-surface text-nx-subtle-text select-none text-right border-r border-nx">
             {Array.from({ length: lineCount }, (_, i) => (
               <div key={i} className="leading-5">
                 {i + 1}
@@ -421,12 +421,12 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-semibold text-white">Execute Playbook: {selected.name}</h2>
-            <p className="text-xs text-slate-400">Step {execStep} of 5</p>
+            <h2 className="text-xl font-semibold text-nx-text">Execute Playbook: {selected.name}</h2>
+            <p className="text-xs text-nx-muted">Step {execStep} of 5</p>
           </div>
           <button
             onClick={() => setMode("detail")}
-            className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+            className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary text-sm"
           >
             Back to Playbook
           </button>
@@ -438,11 +438,11 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
           </div>
         )}
 
-        <div className="p-6 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-5">
+        <div className="p-6 rounded-xl bg-nx-surface border border-nx space-y-5">
           {execStep === 1 && (
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-white">Step 1: Confirm Playbook</h3>
-              <p className="text-sm text-slate-300">
+              <h3 className="text-sm font-semibold text-nx-text">Step 1: Confirm Playbook</h3>
+              <p className="text-sm text-nx-secondary">
                 Playbook: <strong>{selected.name}</strong> ({selected.relative_path})
               </p>
               <button
@@ -456,14 +456,14 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
 
           {execStep === 2 && (
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-white">
+              <h3 className="text-sm font-semibold text-nx-text">
                 Step 2: Select Inventory Hosts & Groups ({selectedHostIds.length} hosts, {selectedGroupIds.length} groups)
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-64 overflow-y-auto">
                 <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-slate-400">Hosts</p>
+                  <p className="text-xs font-medium text-nx-muted">Hosts</p>
                   {hosts.map((h) => (
-                    <label key={h.id} className="flex items-center gap-2 text-xs text-slate-200">
+                    <label key={h.id} className="flex items-center gap-2 text-xs text-nx-secondary">
                       <input
                         type="checkbox"
                         checked={selectedHostIds.includes(h.id)}
@@ -478,9 +478,9 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                   ))}
                 </div>
                 <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-slate-400">Groups</p>
+                  <p className="text-xs font-medium text-nx-muted">Groups</p>
                   {groups.map((g) => (
-                    <label key={g.id} className="flex items-center gap-2 text-xs text-slate-200">
+                    <label key={g.id} className="flex items-center gap-2 text-xs text-nx-secondary">
                       <input
                         type="checkbox"
                         checked={selectedGroupIds.includes(g.id)}
@@ -498,7 +498,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setExecStep(1)}
-                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+                  className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary text-sm"
                 >
                   Back
                 </button>
@@ -515,8 +515,8 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
 
           {execStep === 3 && (
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-white">Step 3: Variables & Check Mode</h3>
-              <label className="flex items-center gap-2 text-sm text-slate-200">
+              <h3 className="text-sm font-semibold text-nx-text">Step 3: Variables & Check Mode</h3>
+              <label className="flex items-center gap-2 text-sm text-nx-secondary">
                 <input
                   type="checkbox"
                   checked={checkMode}
@@ -524,33 +524,33 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                 />
                 Enable Ansible Check Mode (--check / dry run)
               </label>
-              <p className="text-xs text-amber-300">
+              <p className="text-xs text-amber-700 dark:text-amber-300">
                 Note: Ansible check mode is a dry-run hint; not every task/module guarantees non-mutation.
               </p>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Forks (1–50)</label>
+                <label className="block text-xs text-nx-muted mb-1">Forks (1–50)</label>
                 <input
                   type="number"
                   min={1}
                   max={50}
                   value={forks}
                   onChange={(e) => setForks(Number(e.target.value))}
-                  className="w-32 px-3 py-1.5 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+                  className="w-32 px-3 py-1.5 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Extra Variables (JSON)</label>
+                <label className="block text-xs text-nx-muted mb-1">Extra Variables (JSON)</label>
                 <textarea
                   rows={4}
                   value={extraVarsText}
                   onChange={(e) => setExtraVarsText(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-xs font-mono text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-xs font-mono text-nx-text"
                 />
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setExecStep(2)}
-                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+                  className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary text-sm"
                 >
                   Back
                 </button>
@@ -566,8 +566,8 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
 
           {execStep === 4 && (
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-white">Step 4: Review & Confirm</h3>
-              <div className="text-xs text-slate-300 space-y-1">
+              <h3 className="text-sm font-semibold text-nx-text">Step 4: Review & Confirm</h3>
+              <div className="text-xs text-nx-secondary space-y-1">
                 <div>Playbook: {selected.name}</div>
                 <div>
                   Hosts:{" "}
@@ -589,7 +589,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                 </div>
                 <div>Check Mode: {checkMode ? "Enabled" : "Disabled"} | Forks: {forks}</div>
               </div>
-              <label className="flex items-center gap-2 text-sm text-slate-200">
+              <label className="flex items-center gap-2 text-sm text-nx-secondary">
                 <input
                   type="checkbox"
                   checked={confirmExec}
@@ -600,7 +600,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setExecStep(3)}
-                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+                  className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary text-sm"
                 >
                   Back
                 </button>
@@ -617,17 +617,17 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
 
           {execStep === 5 && execResult && (
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-white">
+              <h3 className="text-sm font-semibold text-nx-text">
                 Step 5: Execution Result (Job #{execResult.job_id} — {execResult.status.toUpperCase()})
               </h3>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-nx-muted">
                 Targets: {execResult.target_hosts.join(", ")} | Check Mode: {execResult.check_mode ? "Yes" : "No"}
               </div>
-              <pre className="p-4 rounded-lg bg-[#060b16] border border-slate-800 text-xs text-emerald-200 overflow-x-auto max-h-80">
+              <pre className="p-4 rounded-lg bg-nx-subtle border border-nx text-xs text-emerald-200 overflow-x-auto max-h-80">
                 {execResult.stdout || "(no stdout)"}
               </pre>
               {execResult.stderr && (
-                <pre className="p-4 rounded-lg bg-[#060b16] border border-red-500/30 text-xs text-red-300 overflow-x-auto max-h-60">
+                <pre className="p-4 rounded-lg bg-nx-subtle border border-red-500/30 text-xs text-red-300 overflow-x-auto max-h-60">
                   {execResult.stderr}
                 </pre>
               )}
@@ -643,13 +643,13 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold text-white">{selected.name}</h2>
-            <p className="text-xs text-slate-400 font-mono mt-0.5">{selected.relative_path}</p>
+            <h2 className="text-xl font-semibold text-nx-text">{selected.name}</h2>
+            <p className="text-xs text-nx-muted font-mono mt-0.5">{selected.relative_path}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setMode("list")}
-              className="px-3 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm"
+              className="px-3 py-2 rounded-lg bg-nx-chip text-nx-secondary text-sm"
             >
               Back
             </button>
@@ -658,14 +658,14 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                 <button
                   onClick={() => handleValidate("yaml")}
                   disabled={validating}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm"
+                  className="px-3 py-2 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary text-sm"
                 >
                   Validate YAML
                 </button>
                 <button
                   onClick={() => handleValidate("syntax")}
                   disabled={validating}
-                  className="px-3 py-2 rounded-lg bg-sky-600/20 border border-sky-500/40 text-sky-300 text-sm"
+                  className="px-3 py-2 rounded-lg bg-sky-600/20 border border-sky-500/40 text-sky-700 dark:text-sky-300 text-sm"
                 >
                   {validating ? "Checking..." : "Ansible Syntax-Check"}
                 </button>
@@ -694,7 +694,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
                 </button>
                 <button
                   onClick={() => openEdit(selected)}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm flex items-center gap-1.5"
+                  className="px-3 py-2 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-text text-sm flex items-center gap-1.5"
                 >
                   <Code2 className="w-4 h-4" />
                   Edit
@@ -731,18 +731,18 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-2 text-xs">
-            <div className="text-sm font-semibold text-white mb-2">Metadata</div>
+          <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-2 text-xs">
+            <div className="text-sm font-semibold text-nx-text mb-2">Metadata</div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Category</span>
-              <span className="text-slate-200">{selected.category}</span>
+              <span className="text-nx-muted">Category</span>
+              <span className="text-nx-secondary">{selected.category}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">OS</span>
-              <span className="text-slate-200">{selected.os_compatibility}</span>
+              <span className="text-nx-muted">OS</span>
+              <span className="text-nx-secondary">{selected.os_compatibility}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Approval</span>
+              <span className="text-nx-muted">Approval</span>
               <span
                 className={`px-2 py-0.5 rounded-full ${
                   selected.approved
@@ -754,24 +754,24 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Validation</span>
+              <span className="text-nx-muted">Validation</span>
               <span className={`px-2 py-0.5 rounded-full ${statusBadge(selected.validation_status)}`}>
                 {selected.validation_status}
               </span>
             </div>
             {!valResult && selected.validation_message && (
-              <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 whitespace-pre-wrap">
+              <div className="pt-2 border-t border-nx text-[11px] text-nx-muted whitespace-pre-wrap">
                 {selected.validation_message}
               </div>
             )}
           </div>
 
-          <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-2 text-xs lg:col-span-2">
-            <div className="text-sm font-semibold text-white mb-2">Tasks Summary</div>
+          <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-2 text-xs lg:col-span-2">
+            <div className="text-sm font-semibold text-nx-text mb-2">Tasks Summary</div>
             {selected.tasks_summary.length === 0 ? (
-              <p className="text-slate-400">No named tasks found.</p>
+              <p className="text-nx-muted">No named tasks found.</p>
             ) : (
-              <ul className="space-y-1 text-slate-300 list-disc list-inside">
+              <ul className="space-y-1 text-nx-secondary list-disc list-inside">
                 {selected.tasks_summary.map((t, i) => (
                   <li key={i}>{t}</li>
                 ))}
@@ -780,7 +780,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
           </div>
         </div>
 
-        <pre className="p-4 rounded-xl bg-[#060b16] border border-slate-800 text-xs text-teal-100 font-mono overflow-x-auto max-h-96">
+        <pre className="p-4 rounded-xl bg-nx-subtle border border-nx text-xs text-teal-100 font-mono overflow-x-auto max-h-96">
           {selected.content}
         </pre>
       </div>
@@ -791,22 +791,22 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
     { label: "Total Playbooks", value: summary?.total_playbooks ?? 0, icon: FileCode2, color: "text-teal-400" },
     { label: "Valid", value: summary?.valid_playbooks ?? 0, icon: CheckCircle2, color: "text-emerald-400" },
     { label: "Invalid", value: summary?.invalid_playbooks ?? 0, icon: XCircle, color: "text-red-400" },
-    { label: "Not Validated", value: summary?.not_validated ?? 0, icon: HelpCircle, color: "text-slate-400" },
+    { label: "Not Validated", value: summary?.not_validated ?? 0, icon: HelpCircle, color: "text-nx-muted" },
   ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold text-white">Playbook Library</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h2 className="text-xl font-semibold text-nx-text">Playbook Library</h2>
+          <p className="text-xs text-nx-muted mt-0.5">
             Discover, validate, edit, and execute approved Ansible playbooks.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={loadList}
-            className="px-3 py-2 rounded-lg bg-[#0a1120] border border-slate-800 text-slate-300 text-sm flex items-center gap-2"
+            className="px-3 py-2 rounded-lg bg-nx-surface border border-nx text-nx-secondary text-sm flex items-center gap-2"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
             Refresh
@@ -829,11 +829,11 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
           return (
             <div
               key={c.label}
-              className="p-4 rounded-xl bg-[#0a1120] border border-slate-800/80 flex items-center justify-between"
+              className="p-4 rounded-xl bg-nx-surface border border-nx flex items-center justify-between"
             >
               <div>
-                <p className="text-xs text-slate-400">{c.label}</p>
-                <p className="text-2xl font-semibold text-white mt-1">{c.value}</p>
+                <p className="text-xs text-nx-muted">{c.label}</p>
+                <p className="text-2xl font-semibold text-nx-text mt-1">{c.value}</p>
               </div>
               <Icon className={`w-6 h-6 ${c.color}`} />
             </div>
@@ -841,20 +841,20 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
         })}
       </div>
 
-      <div className="p-4 rounded-xl bg-[#0a1120] border border-slate-800/80 flex flex-wrap gap-3">
+      <div className="p-4 rounded-xl bg-nx-surface border border-nx flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-nx-muted absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search playbooks..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200"
+            className="w-full pl-9 pr-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary"
           />
         </div>
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200"
+          className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary"
         >
           <option value="">All Categories</option>
           <option value="linux">Linux</option>
@@ -865,7 +865,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200"
+          className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary"
         >
           <option value="">All Statuses</option>
           <option value="valid">Valid</option>
@@ -883,7 +883,7 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
       )}
 
       {playbooks.length === 0 && !loading ? (
-        <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center text-slate-400 text-sm">
+        <div className="p-8 rounded-xl bg-nx-surface border border-nx text-center text-nx-muted text-sm">
           No playbooks found under the configured playbook directory.
         </div>
       ) : (
@@ -892,19 +892,19 @@ export function PlaybooksPage({ user }: PlaybooksPageProps) {
             <div
               key={pb.id}
               onClick={() => openDetail(pb.id)}
-              className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 hover:border-teal-500/40 cursor-pointer transition space-y-3"
+              className="p-5 rounded-xl bg-nx-surface border border-nx hover:border-teal-500/40 cursor-pointer transition space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-semibold text-white">{pb.name}</h3>
-                  <p className="text-xs text-slate-400 font-mono">{pb.relative_path}</p>
+                  <h3 className="text-sm font-semibold text-nx-text">{pb.name}</h3>
+                  <p className="text-xs text-nx-muted font-mono">{pb.relative_path}</p>
                 </div>
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${statusBadge(pb.validation_status)}`}>
                   {pb.validation_status}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 line-clamp-2">{pb.description || "No description"}</p>
-              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-800/60">
+              <p className="text-xs text-nx-muted line-clamp-2">{pb.description || "No description"}</p>
+              <div className="flex items-center justify-between text-[11px] text-nx-subtle-text pt-1 border-t border-nx">
                 <span className="uppercase">{pb.category} • {pb.os_compatibility}</span>
                 <span className="inline-flex items-center gap-1 text-teal-400">
                   <ShieldCheck className="w-3.5 h-3.5" />

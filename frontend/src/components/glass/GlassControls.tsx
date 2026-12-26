@@ -11,13 +11,13 @@ export interface GlassButtonProps extends React.ButtonHTMLAttributes<HTMLButtonE
 
 const VARIANT_CLASSES = {
   primary:
-    "glass-pill-active text-white hover:brightness-110 active:brightness-95 border-white/20",
+    "glass-pill-active text-white hover:brightness-110 active:brightness-95",
   secondary:
-    "glass-panel text-slate-100 hover:bg-slate-800/60 hover:border-sky-400/35",
+    "glass-panel text-nx-text hover:bg-nx-hover hover:border-nx-border-strong",
   ghost:
-    "bg-transparent border border-transparent text-slate-300 hover:text-white hover:bg-slate-800/45",
+    "bg-transparent border border-transparent text-nx-secondary hover:text-nx-text hover:bg-nx-hover",
   danger:
-    "bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 hover:text-rose-200",
+    "nx-badge-error border hover:brightness-105",
 };
 
 const SIZE_CLASSES = {
@@ -68,14 +68,14 @@ export const GlassInput = React.forwardRef<HTMLInputElement, GlassInputProps>(
       {Icon && (
         <Icon
           size={15}
-          className="absolute left-3 text-slate-400 pointer-events-none"
+          className="absolute left-3 text-nx-subtle-text pointer-events-none"
           strokeWidth={1.8}
         />
       )}
       <input
         ref={ref}
         className={cn(
-          "glass-input w-full rounded-xl py-2 text-xs placeholder-slate-400/75",
+          "glass-input w-full rounded-xl py-2 text-xs",
           Icon ? "pl-9" : "pl-3.5",
           rightSlot ? "pr-16" : "pr-3.5",
           className
@@ -100,8 +100,8 @@ export function GlassTable({
   return (
     <div className={cn("glass-panel rounded-2xl overflow-hidden", className)}>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-900/45 border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
+        <table className="w-full text-left text-xs text-nx-text">
+          <thead className="bg-nx-head border-b border-nx-border text-[11px] uppercase tracking-wider text-nx-muted">
             <tr>
               {headers.map((h, idx) => (
                 <th key={idx} className="px-4 py-3 font-semibold whitespace-nowrap">
@@ -110,7 +110,7 @@ export function GlassTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/[0.06]">{children}</tbody>
+          <tbody className="divide-y divide-nx-divider">{children}</tbody>
         </table>
       </div>
     </div>
@@ -127,30 +127,12 @@ export function StatusIndicator({
   pulse?: boolean;
 }) {
   const styles = {
-    online: {
-      pill: "bg-emerald-500/15 border-emerald-400/30 text-emerald-300",
-      dot: "bg-emerald-400",
-    },
-    offline: {
-      pill: "bg-rose-500/15 border-rose-400/30 text-rose-300",
-      dot: "bg-rose-400",
-    },
-    error: {
-      pill: "bg-rose-500/15 border-rose-400/30 text-rose-300",
-      dot: "bg-rose-400",
-    },
-    warning: {
-      pill: "bg-amber-500/15 border-amber-400/30 text-amber-300",
-      dot: "bg-amber-400",
-    },
-    running: {
-      pill: "bg-sky-500/15 border-sky-400/30 text-sky-300",
-      dot: "bg-sky-400",
-    },
-    neutral: {
-      pill: "bg-slate-700/35 border-slate-500/30 text-slate-300",
-      dot: "bg-slate-400",
-    },
+    online: { pill: "nx-badge-success", dot: "bg-emerald-500 dark:bg-emerald-400" },
+    offline: { pill: "nx-badge-error", dot: "bg-rose-500 dark:bg-rose-400" },
+    error: { pill: "nx-badge-error", dot: "bg-rose-500 dark:bg-rose-400" },
+    warning: { pill: "nx-badge-warn", dot: "bg-amber-500 dark:bg-amber-400" },
+    running: { pill: "nx-badge-info", dot: "bg-sky-500 dark:bg-sky-400" },
+    neutral: { pill: "nx-badge-neutral", dot: "bg-slate-500 dark:bg-slate-400" },
   };
   const cfg = styles[status];
   return (

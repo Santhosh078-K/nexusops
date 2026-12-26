@@ -334,15 +334,15 @@ export function SshConnectionsTab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
           <div className="relative flex-1 max-w-sm">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-nx-subtle-text" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, host, IP, user, tag..."
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-[#0c1526] border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-nx-surface border border-nx text-nx-text placeholder:text-nx-subtle-text focus:outline-none focus:border-blue-500"
             />
           </div>
-          <div className="inline-flex rounded-lg bg-[#0c1526] border border-slate-800 p-0.5 text-xs">
+          <div className="inline-flex rounded-lg bg-nx-surface border border-nx p-0.5 text-xs">
             {(
               [
                 ["all", "All"],
@@ -356,7 +356,7 @@ export function SshConnectionsTab({
                 className={`px-3 py-1.5 rounded-md transition-colors ${
                   viewMode === id
                     ? "bg-blue-600/20 text-blue-300 font-medium"
-                    : "text-slate-400 hover:text-slate-200"
+                    : "text-nx-muted hover:text-nx-secondary"
                 }`}
               >
                 {label}
@@ -368,17 +368,17 @@ export function SshConnectionsTab({
         <button
           onClick={() => openCreateModal()}
           disabled={hosts.length === 0}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white text-xs font-medium border border-slate-700"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-nx-text text-xs font-medium border border-nx"
         >
           <Plus size={14} /> Add SSH Connection
         </button>
       </div>
 
       {/* Clean Connection Table */}
-      <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+      <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800 text-[11px] uppercase tracking-wider">
+            <thead className="bg-nx-subtle text-nx-muted border-b border-nx text-[11px] uppercase tracking-wider">
               <tr>
                 <th className="py-3 px-4 font-medium">Connection</th>
                 <th className="py-3 px-4 font-medium">Target Host</th>
@@ -388,10 +388,10 @@ export function SshConnectionsTab({
                 <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-nx-divider">
               {filteredProfiles.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="py-12 text-center text-sm text-nx-subtle-text">
                     {hosts.length === 0
                       ? "No Linux SSH hosts exist in inventory yet. Onboard a Linux host first."
                       : "No SSH connections match this filter."}
@@ -402,7 +402,7 @@ export function SshConnectionsTab({
                   const hasCred =
                     p.auth_method === "password" ? p.has_password : p.has_private_key;
                   return (
-                    <tr key={p.id} className="hover:bg-slate-800/25 transition-colors">
+                    <tr key={p.id} className="hover:bg-nx-chip transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2.5">
                           <button
@@ -417,26 +417,26 @@ export function SshConnectionsTab({
                             <Star size={15} fill={p.is_favorite ? "currentColor" : "none"} />
                           </button>
                           <div>
-                            <div className="text-[13px] font-semibold text-white">{p.name}</div>
-                            {p.tags && <div className="text-[11px] text-slate-400">{p.tags}</div>}
+                            <div className="text-[13px] font-semibold text-nx-text">{p.name}</div>
+                            {p.tags && <div className="text-[11px] text-nx-muted">{p.tags}</div>}
                           </div>
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="text-slate-200 font-medium">
+                        <div className="text-nx-secondary font-medium">
                           {p.hostname || `host#${p.host_id}`}
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono">
+                        <div className="text-[11px] text-nx-muted font-mono">
                           {p.ssh_username}@{p.ip_address || "—"}:{p.ssh_port}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-slate-300">
+                          <span className="inline-flex items-center gap-1.5 text-nx-secondary">
                             {p.auth_method === "ssh_key" ? (
-                              <KeyRound size={13} className="text-blue-400" />
+                              <KeyRound size={13} className="text-blue-700 dark:text-blue-400" />
                             ) : (
-                              <Lock size={13} className="text-slate-400" />
+                              <Lock size={13} className="text-nx-muted" />
                             )}
                             {p.auth_method === "ssh_key" ? "SSH Key" : "Password"}
                           </span>
@@ -451,16 +451,16 @@ export function SshConnectionsTab({
                       </td>
                       <td className="py-3.5 px-4">
                         {p.fingerprint_verified ? (
-                          <span className="inline-flex items-center gap-1.5 text-emerald-400 font-medium">
+                          <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
                             <ShieldCheck size={14} /> Verified
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-amber-400 font-medium">
+                          <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-medium">
                             <ShieldAlert size={14} /> Unverified
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-400">
+                      <td className="py-3.5 px-4 text-nx-muted">
                         {formatRelativeTime(p.last_connected_at)}
                       </td>
                       <td className="py-3.5 px-4">
@@ -491,7 +491,7 @@ export function SshConnectionsTab({
                             onClick={() => onOpenSftp({ hostId: p.host_id, profileId: p.id })}
                             disabled={!p.fingerprint_verified}
                             title="Open SFTP Files"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-nx-secondary"
                           >
                             <FolderOpen size={13} /> SFTP
                           </button>
@@ -499,7 +499,7 @@ export function SshConnectionsTab({
                             onClick={() => handleTestProfile(p)}
                             disabled={busyId === `test-${p.id}` || !p.fingerprint_verified}
                             title="Test real SSH authentication"
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-400"
+                            className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-emerald-700 dark:text-emerald-400"
                           >
                             {busyId === `test-${p.id}` ? (
                               <LoaderCircle size={14} className="animate-spin" />
@@ -510,7 +510,7 @@ export function SshConnectionsTab({
                           <button
                             onClick={() => openEditModal(p)}
                             title="Edit connection"
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                            className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
                           >
                             <Pencil size={14} />
                           </button>
@@ -518,14 +518,14 @@ export function SshConnectionsTab({
                             onClick={() => handleDuplicate(p)}
                             disabled={busyId === `dup-${p.id}`}
                             title="Duplicate connection"
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                            className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary"
                           >
                             <Copy size={14} />
                           </button>
                           <button
                             onClick={() => setDeleteTarget(p)}
                             title="Delete connection"
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400"
+                            className="p-1.5 rounded-lg bg-nx-chip hover:bg-rose-500/20 text-rose-700 dark:text-rose-400"
                           >
                             <Trash2 size={14} />
                           </button>
@@ -541,17 +541,17 @@ export function SshConnectionsTab({
       </div>
 
       {/* Collapsible Host Key Verification Section */}
-      <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+      <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
         <button
           onClick={() => setShowHostKeys((v) => !v)}
-          className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-800/25 transition-colors"
+          className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-nx-chip transition-colors"
         >
           <div className="flex items-center gap-2.5">
             <ShieldCheck
               size={16}
               className={unverifiedCount > 0 ? "text-amber-400" : "text-emerald-400"}
             />
-            <span className="text-sm font-semibold text-white">
+            <span className="text-sm font-semibold text-nx-text">
               SSH Host-Key Verification
             </span>
             <span
@@ -564,13 +564,13 @@ export function SshConnectionsTab({
               {unverifiedCount > 0 ? `${unverifiedCount} unverified` : `All ${hosts.length} verified`}
             </span>
           </div>
-          <span className="text-xs text-slate-400">{showHostKeys ? "Hide" : "Manage"}</span>
+          <span className="text-xs text-nx-muted">{showHostKeys ? "Hide" : "Manage"}</span>
         </button>
 
         {showHostKeys && (
-          <div className="border-t border-slate-800 divide-y divide-slate-800/70">
+          <div className="border-t border-nx divide-y divide-nx-divider">
             {hosts.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+              <div className="p-6 text-center text-xs text-nx-subtle-text">
                 No Linux SSH inventory hosts found.
               </div>
             ) : (
@@ -581,16 +581,16 @@ export function SshConnectionsTab({
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-white">{h.hostname}</span>
-                      <span className="font-mono text-slate-400">{h.ip_address}</span>
+                      <span className="font-semibold text-nx-text">{h.hostname}</span>
+                      <span className="font-mono text-nx-muted">{h.ip_address}</span>
                       {h.fingerprint_verified ? (
-                        <span className="text-emerald-400 text-[11px] font-medium">Pinned</span>
+                        <span className="text-emerald-700 dark:text-emerald-400 text-[11px] font-medium">Pinned</span>
                       ) : (
-                        <span className="text-amber-400 text-[11px] font-medium">Unverified</span>
+                        <span className="text-amber-700 dark:text-amber-400 text-[11px] font-medium">Unverified</span>
                       )}
                     </div>
                     {h.fingerprint_sha256 && (
-                      <div className="font-mono text-[11px] text-slate-500 break-all">
+                      <div className="font-mono text-[11px] text-nx-subtle-text break-all">
                         {h.fingerprint_sha256}
                       </div>
                     )}
@@ -598,13 +598,13 @@ export function SshConnectionsTab({
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => openFingerprintModal(h)}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                      className="px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary border border-nx"
                     >
                       {h.fingerprint_verified ? "Rotate Key" : "Verify Host Key"}
                     </button>
                     <button
                       onClick={() => openCreateModal(h)}
-                      className="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-300"
+                      className="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-700 dark:text-blue-300"
                     >
                       Create Profile
                     </button>
@@ -621,16 +621,16 @@ export function SshConnectionsTab({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSaveProfile}
-            className="w-full max-w-lg bg-[#0c1526] border border-slate-700 rounded-2xl p-6 space-y-4 text-xs my-8"
+            className="w-full max-w-lg bg-nx-surface border border-nx rounded-2xl p-6 space-y-4 text-xs my-8"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-base font-bold text-nx-text">
                 {editingProfile ? "Edit SSH Connection" : "New SSH Connection"}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowProfileModal(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-nx-muted hover:text-nx-text"
               >
                 <X size={18} />
               </button>
@@ -638,23 +638,23 @@ export function SshConnectionsTab({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-slate-300 mb-1 font-medium">Connection Name</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Connection Name</label>
                 <input
                   required
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="e.g. prod-web-01"
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Inventory Host</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Inventory Host</label>
                 <select
                   required
                   value={formHostId}
                   onChange={(e) => setFormHostId(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 >
                   {hosts.map((h) => (
                     <option key={h.id} value={h.id}>
@@ -666,17 +666,17 @@ export function SshConnectionsTab({
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
-                  <label className="block text-slate-300 mb-1 font-medium">SSH User</label>
+                  <label className="block text-nx-secondary mb-1 font-medium">SSH User</label>
                   <input
                     required
                     value={formUser}
                     onChange={(e) => setFormUser(e.target.value)}
                     placeholder="ansible"
-                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1 font-medium">Port</label>
+                  <label className="block text-nx-secondary mb-1 font-medium">Port</label>
                   <input
                     required
                     type="number"
@@ -684,17 +684,17 @@ export function SshConnectionsTab({
                     max={65535}
                     value={formPort}
                     onChange={(e) => setFormPort(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Auth Method</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Auth Method</label>
                 <select
                   value={formAuth}
                   onChange={(e) => setFormAuth(e.target.value as "ssh_key" | "password")}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 >
                   <option value="ssh_key">Private Key (PEM / OpenSSH)</option>
                   <option value="password">Password</option>
@@ -702,23 +702,23 @@ export function SshConnectionsTab({
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Font Size</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Font Size</label>
                 <input
                   type="number"
                   min={10}
                   max={24}
                   value={formFontSize}
                   onChange={(e) => setFormFontSize(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
 
               {formAuth === "password" ? (
                 <div className="sm:col-span-2">
-                  <label className="block text-slate-300 mb-1 font-medium">
+                  <label className="block text-nx-secondary mb-1 font-medium">
                     Password{" "}
                     {editingProfile?.has_password && (
-                      <span className="text-emerald-400 font-normal">(saved — leave blank to keep)</span>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-normal">(saved — leave blank to keep)</span>
                     )}
                   </label>
                   <input
@@ -727,16 +727,16 @@ export function SshConnectionsTab({
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     placeholder="Encrypted at rest via MultiFernet"
-                    className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                   />
                 </div>
               ) : (
                 <>
                   <div className="sm:col-span-2">
-                    <label className="block text-slate-300 mb-1 font-medium">
+                    <label className="block text-nx-secondary mb-1 font-medium">
                       Private Key (PEM / OpenSSH){" "}
                       {editingProfile?.has_private_key && (
-                        <span className="text-emerald-400 font-normal">(saved — leave blank to keep)</span>
+                        <span className="text-emerald-700 dark:text-emerald-400 font-normal">(saved — leave blank to keep)</span>
                       )}
                     </label>
                     <textarea
@@ -745,11 +745,11 @@ export function SshConnectionsTab({
                       value={formPrivateKey}
                       onChange={(e) => setFormPrivateKey(e.target.value)}
                       placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                      className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white font-mono text-[11px]"
+                      className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text font-mono text-[11px]"
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-slate-300 mb-1 font-medium">
+                    <label className="block text-nx-secondary mb-1 font-medium">
                       Passphrase (optional)
                     </label>
                     <input
@@ -761,24 +761,24 @@ export function SshConnectionsTab({
                           ? "Saved — leave blank to keep"
                           : "Leave blank if key is unencrypted"
                       }
-                      className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                     />
                   </div>
                 </>
               )}
 
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Tags</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Tags</label>
                 <input
                   value={formTags}
                   onChange={(e) => setFormTags(e.target.value)}
                   placeholder="prod, web, ubuntu"
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
 
               <div className="flex items-end pb-2">
-                <label className="inline-flex items-center gap-2 text-slate-300 cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-nx-secondary cursor-pointer">
                   <input
                     type="checkbox"
                     checked={formFavorite}
@@ -789,11 +789,11 @@ export function SshConnectionsTab({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+            <div className="flex justify-end gap-2 pt-2 border-t border-nx">
               <button
                 type="button"
                 onClick={() => setShowProfileModal(false)}
-                className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700"
+                className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary hover:bg-nx-hover"
               >
                 Cancel
               </button>
@@ -815,18 +815,18 @@ export function SshConnectionsTab({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <form
             onSubmit={approveFingerprint}
-            className="w-full max-w-lg bg-[#0c1526] border border-slate-700 rounded-2xl p-6 space-y-4 text-xs"
+            className="w-full max-w-lg bg-nx-surface border border-nx rounded-2xl p-6 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-base font-bold text-nx-text">
                 Verify SSH Host Key — {fpHost.hostname}
               </h3>
-              <button type="button" onClick={() => setFpHost(null)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setFpHost(null)} className="text-nx-muted hover:text-nx-text">
                 <X size={18} />
               </button>
             </div>
 
-            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 space-y-1">
+            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
                 <AlertTriangle size={14} /> Out-of-Band Verification Required
               </div>
@@ -839,28 +839,28 @@ export function SshConnectionsTab({
 
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2">
-                <label className="block text-slate-400 mb-1">Host IP</label>
-                <div className="px-3 py-2 rounded-lg bg-[#08101f] border border-slate-800 text-slate-200 font-mono">
+                <label className="block text-nx-muted mb-1">Host IP</label>
+                <div className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-secondary font-mono">
                   {fpHost.ip_address}
                 </div>
               </div>
               <div>
-                <label className="block text-slate-400 mb-1">Port</label>
+                <label className="block text-nx-muted mb-1">Port</label>
                 <input
                   type="number"
                   min={1}
                   max={65535}
                   value={fpPort}
                   onChange={(e) => setFpPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
             </div>
 
             {fpHost.fingerprint_sha256 && (
               <div>
-                <div className="text-slate-400 mb-1">Currently Pinned</div>
-                <div className="px-3 py-2 rounded-lg bg-[#08101f] border border-slate-800 text-emerald-300 font-mono break-all">
+                <div className="text-nx-muted mb-1">Currently Pinned</div>
+                <div className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-emerald-700 dark:text-emerald-300 font-mono break-all">
                   {fpHost.fingerprint_sha256}
                 </div>
               </div>
@@ -871,20 +871,20 @@ export function SshConnectionsTab({
                 type="button"
                 onClick={inspectFingerprint}
                 disabled={fpBusy}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-secondary border border-nx"
               >
                 {fpBusy && <LoaderCircle size={13} className="animate-spin" />}
                 Inspect Presented Key
               </button>
               {fpPresented && (
-                <div className="px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-slate-200 font-mono break-all">
+                <div className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-secondary font-mono break-all">
                   Presented: {fpPresented}
                 </div>
               )}
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1 font-medium">
+              <label className="block text-nx-secondary mb-1 font-medium">
                 Trusted SHA-256 Fingerprint
               </label>
               <input
@@ -892,30 +892,30 @@ export function SshConnectionsTab({
                 value={fpExpectedInput}
                 onChange={(e) => setFpExpectedInput(e.target.value)}
                 placeholder="SHA256:..."
-                className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text font-mono"
               />
             </div>
 
             {fpHost.fingerprint_verified && (
-              <label className="flex items-start gap-2 text-amber-200 cursor-pointer">
+              <label className="flex items-start gap-2 text-amber-800 dark:text-amber-200 cursor-pointer">
                 <input type="checkbox" checked={fpRotate} onChange={(e) => setFpRotate(e.target.checked)} className="mt-0.5" />
                 <span>Explicitly rotate existing pinned host key</span>
               </label>
             )}
 
-            <label className="flex items-start gap-2 text-slate-300 cursor-pointer">
+            <label className="flex items-start gap-2 text-nx-secondary cursor-pointer">
               <input type="checkbox" required checked={fpConfirmed} onChange={(e) => setFpConfirmed(e.target.checked)} className="mt-0.5" />
               <span>I independently verified this SHA-256 fingerprint out-of-band.</span>
             </label>
 
             {fpError && (
-              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300">
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300">
                 {fpError}
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-              <button type="button" onClick={() => setFpHost(null)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">
+            <div className="flex justify-end gap-2 pt-2 border-t border-nx">
+              <button type="button" onClick={() => setFpHost(null)} className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary">
                 Cancel
               </button>
               <button
@@ -932,13 +932,13 @@ export function SshConnectionsTab({
 
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
-            <h3 className="text-base font-bold text-white">Delete SSH Connection</h3>
-            <p className="text-slate-400 text-sm">
-              Delete <span className="text-white font-semibold">{deleteTarget.name}</span> and its stored encrypted credentials?
+          <div className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-4 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Delete SSH Connection</h3>
+            <p className="text-nx-muted text-sm">
+              Delete <span className="text-nx-text font-semibold">{deleteTarget.name}</span> and its stored encrypted credentials?
             </p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">
+              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary">
                 Cancel
               </button>
               <button onClick={handleDelete} className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold">

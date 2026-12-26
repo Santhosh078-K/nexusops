@@ -160,13 +160,13 @@ export function DashboardPage({
 
   if (error || !stats) {
     return (
-      <GlassCard className="border-rose-400/30 bg-rose-500/10 flex items-center justify-between gap-4">
-        <div className="text-xs text-rose-200">
+      <GlassCard className="nx-badge-error border flex items-center justify-between gap-4">
+        <div className="text-xs">
           Failed to load dashboard telemetry: {error || "Unknown error"}
         </div>
         <button
           onClick={loadStats}
-          className="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/30 text-xs text-rose-100 hover:bg-rose-500/30"
+          className="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/35 text-xs hover:bg-rose-500/30"
         >
           Retry
         </button>
@@ -181,7 +181,7 @@ export function DashboardPage({
     {
       name: "Unknown",
       value: stats.total_hosts === 0 ? 1 : stats.unknown_hosts,
-      color: "#38bdf8",
+      color: "#0ea5e9",
     },
   ];
 
@@ -190,10 +190,10 @@ export function DashboardPage({
       {/* Greeting Header Row */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pt-1">
         <div>
-          <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-white">
+          <h1 className="text-2xl sm:text-[26px] font-semibold tracking-tight text-nx-text">
             {getGreeting()}, {username}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-nx-muted mt-0.5">
             Here&rsquo;s what&rsquo;s happening across your infrastructure today.
           </p>
         </div>
@@ -204,13 +204,13 @@ export function DashboardPage({
             pulse={!hasIssues}
             label={hasIssues ? `${stats.offline_hosts + stats.failed_jobs} Attention Needed` : "All Systems Operational"}
           />
-          <div className="glass-panel rounded-xl px-3 py-1.5 text-[11px] text-slate-300 flex items-center gap-2">
-            <Calendar size={13} className="text-sky-400" />
+          <div className="glass-panel rounded-xl px-3 py-1.5 text-[11px] text-nx-secondary flex items-center gap-2">
+            <Calendar size={13} className="text-sky-600 dark:text-sky-400" />
             <span>{formatHeaderClock(now)}</span>
           </div>
           <button
             onClick={loadStats}
-            className="glass-panel h-8 w-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:border-sky-400/35 transition-colors"
+            className="glass-panel h-8 w-8 rounded-xl flex items-center justify-center text-nx-secondary hover:text-nx-text hover:border-nx-border-strong transition-colors"
             title="Refresh dashboard"
             aria-label="Refresh dashboard"
           >
@@ -260,9 +260,9 @@ export function DashboardPage({
         {/* Infrastructure Health Donut */}
         <GlassCard className="lg:col-span-4 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-white">Infrastructure Health</h2>
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <h2 className="text-sm font-semibold text-nx-text">Infrastructure Health</h2>
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               Live
             </span>
           </div>
@@ -286,29 +286,29 @@ export function DashboardPage({
                 </PieChart>
               </ResponsiveContainer>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-xl font-bold text-white leading-none">{healthPct}%</span>
-                <span className="text-[11px] text-emerald-300 mt-1">Healthy</span>
+                <span className="text-xl font-bold text-nx-text leading-none">{healthPct}%</span>
+                <span className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-1">Healthy</span>
               </div>
             </div>
 
             <div className="space-y-3 flex-1 text-xs">
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Online
+                <span className="flex items-center gap-2 text-nx-secondary">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Online
                 </span>
-                <span className="font-semibold text-white">{stats.online_hosts}</span>
+                <span className="font-semibold text-nx-text">{stats.online_hosts}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-full bg-rose-400" /> Offline
+                <span className="flex items-center gap-2 text-nx-secondary">
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Offline
                 </span>
-                <span className="font-semibold text-white">{stats.offline_hosts}</span>
+                <span className="font-semibold text-nx-text">{stats.offline_hosts}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-full bg-sky-400" /> Unknown
+                <span className="flex items-center gap-2 text-nx-secondary">
+                  <span className="h-2.5 w-2.5 rounded-full bg-sky-500" /> Unknown
                 </span>
-                <span className="font-semibold text-white">{stats.unknown_hosts}</span>
+                <span className="font-semibold text-nx-text">{stats.unknown_hosts}</span>
               </div>
             </div>
           </div>
@@ -318,15 +318,15 @@ export function DashboardPage({
         <GlassCard className="lg:col-span-5 flex flex-col">
           <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
             <div>
-              <h2 className="text-sm font-semibold text-white">Fleet &amp; Job Distribution</h2>
-              <p className="text-[11px] text-slate-400">Live inventory and automation counts</p>
+              <h2 className="text-sm font-semibold text-nx-text">Fleet &amp; Job Distribution</h2>
+              <p className="text-[11px] text-nx-muted">Live inventory and automation counts</p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-slate-300">
+            <div className="flex items-center gap-3 text-[11px] text-nx-secondary">
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-sky-400" /> Hosts
+                <span className="h-2 w-2 rounded-full bg-sky-500" /> Hosts
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-violet-400" /> Jobs
+                <span className="h-2 w-2 rounded-full bg-violet-500" /> Jobs
               </span>
             </div>
           </div>
@@ -337,8 +337,8 @@ export function DashboardPage({
               xKey="label"
               height={165}
               series={[
-                { key: "hosts", label: "Hosts", color: "#38bdf8" },
-                { key: "jobs", label: "Jobs", color: "#a855f7" },
+                { key: "hosts", label: "Hosts", color: "#0ea5e9" },
+                { key: "jobs", label: "Jobs", color: "#8b5cf6" },
               ]}
             />
           </div>
@@ -346,8 +346,8 @@ export function DashboardPage({
 
         {/* Quick Actions 2x2 Glass Grid */}
         <GlassCard className="lg:col-span-3 flex flex-col">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white mb-3.5">
-            <Zap size={15} className="text-sky-400" />
+          <div className="flex items-center gap-2 text-sm font-semibold text-nx-text mb-3.5">
+            <Zap size={15} className="text-sky-600 dark:text-sky-400" />
             Quick Actions
           </div>
           <div className="grid grid-cols-2 gap-2.5 flex-1">
@@ -355,25 +355,25 @@ export function DashboardPage({
               {
                 label: "Add Host",
                 icon: PlusSquare,
-                tint: "text-cyan-300",
+                tint: "text-cyan-700 dark:text-cyan-300",
                 onClick: () => (onQuickOnboard ? onQuickOnboard("windows") : onNavigate("onboarding")),
               },
               {
                 label: "Run Playbook",
                 icon: Play,
-                tint: "text-violet-300",
+                tint: "text-violet-700 dark:text-violet-300",
                 onClick: () => onNavigate("playbooks"),
               },
               {
                 label: "Deploy App",
                 icon: Package,
-                tint: "text-emerald-300",
+                tint: "text-emerald-700 dark:text-emerald-300",
                 onClick: () => onNavigate("deployments"),
               },
               {
                 label: "Remote Access",
                 icon: Terminal,
-                tint: "text-sky-300",
+                tint: "text-sky-700 dark:text-sky-300",
                 onClick: () => onNavigate("remote"),
               },
             ].map((act) => {
@@ -382,12 +382,12 @@ export function DashboardPage({
                 <button
                   key={act.label}
                   onClick={act.onClick}
-                  className="glass-panel glass-card-interactive rounded-xl p-3 flex flex-col items-center justify-center gap-2 text-center cursor-pointer"
+                  className="bg-nx-subtle glass-card-interactive border border-nx-border rounded-xl p-3 flex flex-col items-center justify-center gap-2 text-center cursor-pointer"
                 >
-                  <div className={`p-2 rounded-lg bg-white/[0.06] border border-white/10 ${act.tint}`}>
+                  <div className={`p-2 rounded-lg bg-nx-chip border border-nx-border ${act.tint}`}>
                     <Icon size={18} strokeWidth={1.85} />
                   </div>
-                  <span className="text-[11px] font-medium text-slate-200 leading-tight">
+                  <span className="text-[11px] font-medium text-nx-text leading-tight">
                     {act.label}
                   </span>
                 </button>
@@ -402,16 +402,16 @@ export function DashboardPage({
         {/* Recent Jobs */}
         <GlassCard className="lg:col-span-4">
           <div className="flex items-center justify-between mb-3.5">
-            <h2 className="text-sm font-semibold text-white">Recent Jobs</h2>
+            <h2 className="text-sm font-semibold text-nx-text">Recent Jobs</h2>
             <button
               onClick={() => onNavigate("jobs")}
-              className="text-xs text-sky-400 hover:text-sky-300 transition-colors"
+              className="text-xs text-sky-600 dark:text-sky-400 hover:underline transition-colors"
             >
               View All
             </button>
           </div>
           {stats.recent_jobs.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">
+            <div className="py-10 text-center text-xs text-nx-muted">
               No automation jobs have been executed yet.
             </div>
           ) : (
@@ -425,18 +425,18 @@ export function DashboardPage({
                   <button
                     key={job.id}
                     onClick={() => onNavigate("jobs")}
-                    className="w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06] hover:border-sky-400/30 hover:bg-white/[0.06] transition-all"
+                    className="w-full text-left flex items-center justify-between gap-3 p-2.5 rounded-xl bg-nx-subtle border border-nx-border hover:border-nx-border-strong hover:bg-nx-hover transition-all"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${
+                        className={`h-8 w-8 rounded-full border flex items-center justify-center shrink-0 ${
                           isOk
-                            ? "bg-emerald-500/20 text-emerald-300"
+                            ? "nx-badge-success"
                             : isFail
-                            ? "bg-rose-500/20 text-rose-300"
+                            ? "nx-badge-error"
                             : isRun
-                            ? "bg-sky-500/20 text-sky-300"
-                            : "bg-slate-700/40 text-slate-300"
+                            ? "nx-badge-info"
+                            : "nx-badge-neutral"
                         }`}
                       >
                         {isOk ? (
@@ -450,10 +450,10 @@ export function DashboardPage({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-medium text-slate-100 truncate">
+                        <div className="text-xs font-medium text-nx-text truncate">
                           {job.job_name}
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                        <div className="text-[10px] text-nx-muted truncate mt-0.5">
                           {job.target_hosts || "All target hosts"}
                         </div>
                       </div>
@@ -465,7 +465,7 @@ export function DashboardPage({
                         }
                         label={job.status}
                       />
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-nx-subtle-text">
                         {formatShortTime(job.completed_at || job.started_at)}
                       </span>
                     </div>
@@ -479,22 +479,23 @@ export function DashboardPage({
         {/* Infrastructure Topology Overview */}
         <GlassCard className="lg:col-span-5 relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <h2 className="text-sm font-semibold text-white">Infrastructure Overview</h2>
+            <h2 className="text-sm font-semibold text-nx-text">Infrastructure Overview</h2>
             <button
               onClick={() => onNavigate("inventory")}
-              className="text-xs text-sky-400 hover:text-sky-300 transition-colors"
+              className="text-xs text-sky-600 dark:text-sky-400 hover:underline transition-colors"
             >
               Inventory
             </button>
           </div>
 
-          <div className="relative h-52 w-full rounded-xl bg-slate-950/35 border border-white/[0.06] overflow-hidden flex items-center justify-center">
+          <div className="relative h-52 w-full rounded-xl bg-nx-subtle border border-nx-border overflow-hidden flex items-center justify-center">
             {/* Subtle dot-grid backdrop */}
             <div
-              className="absolute inset-0 opacity-30"
+              className="absolute inset-0 opacity-25"
               style={{
-                backgroundImage: "radial-gradient(rgba(125,211,252,0.35) 1px, transparent 1px)",
+                backgroundImage: "radial-gradient(currentColor 1px, transparent 1px)",
                 backgroundSize: "18px 18px",
+                color: "var(--nx-chart-axis)",
               }}
             />
 
@@ -506,62 +507,47 @@ export function DashboardPage({
             >
               <defs>
                 <linearGradient id="topoCyan" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.85" />
-                  <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.85" />
+                  <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.85" />
+                  <stop offset="100%" stopColor="#7c3aed" stopOpacity="0.85" />
                 </linearGradient>
               </defs>
-              <path
-                d="M95 55 C150 55, 165 100, 210 100"
-                fill="none"
-                stroke="url(#topoCyan)"
-                strokeWidth="2"
-              />
-              <path
-                d="M95 150 C150 150, 165 100, 210 100"
-                fill="none"
-                stroke="url(#topoCyan)"
-                strokeWidth="2"
-              />
-              <path
-                d="M210 100 C260 100, 275 80, 325 80"
-                fill="none"
-                stroke="url(#topoCyan)"
-                strokeWidth="2"
-              />
+              <path d="M95 55 C150 55, 165 100, 210 100" fill="none" stroke="url(#topoCyan)" strokeWidth="2" />
+              <path d="M95 150 C150 150, 165 100, 210 100" fill="none" stroke="url(#topoCyan)" strokeWidth="2" />
+              <path d="M210 100 C260 100, 275 80, 325 80" fill="none" stroke="url(#topoCyan)" strokeWidth="2" />
             </svg>
 
             {/* Central Hub */}
-            <div className="relative z-10 h-16 w-16 rounded-2xl bg-gradient-to-br from-sky-500/80 to-violet-600/80 border border-white/30 shadow-[0_0_32px_rgba(99,102,241,0.55)] flex flex-col items-center justify-center">
+            <div className="relative z-10 h-16 w-16 rounded-2xl bg-gradient-to-br from-sky-500 to-violet-600 border border-white/25 shadow-lg flex flex-col items-center justify-center">
               <Server size={24} className="text-white" />
-              <span className="text-[9px] font-semibold text-white/90 mt-0.5">
+              <span className="text-[9px] font-semibold text-white/95 mt-0.5">
                 {stats.total_hosts}
               </span>
             </div>
 
             {/* Linux Node */}
             <div className="absolute left-4 sm:left-8 top-6 z-10 glass-panel rounded-xl px-3 py-2 flex items-center gap-2">
-              <Terminal size={15} className="text-amber-300" />
+              <Terminal size={15} className="text-amber-600 dark:text-amber-300" />
               <div>
-                <div className="text-xs font-bold text-white leading-none">{stats.linux_hosts}</div>
-                <div className="text-[10px] text-slate-400">Linux</div>
+                <div className="text-xs font-bold text-nx-text leading-none">{stats.linux_hosts}</div>
+                <div className="text-[10px] text-nx-muted">Linux</div>
               </div>
             </div>
 
             {/* Other / Unclassified Node */}
             <div className="absolute left-4 sm:left-8 bottom-6 z-10 glass-panel rounded-xl px-3 py-2 flex items-center gap-2">
-              <Server size={15} className="text-violet-300" />
+              <Server size={15} className="text-violet-600 dark:text-violet-300" />
               <div>
-                <div className="text-xs font-bold text-white leading-none">{otherHosts}</div>
-                <div className="text-[10px] text-slate-400">Other</div>
+                <div className="text-xs font-bold text-nx-text leading-none">{otherHosts}</div>
+                <div className="text-[10px] text-nx-muted">Other</div>
               </div>
             </div>
 
             {/* Windows Node */}
             <div className="absolute right-4 sm:right-8 top-14 z-10 glass-panel rounded-xl px-3 py-2 flex items-center gap-2">
-              <Monitor size={15} className="text-sky-300" />
+              <Monitor size={15} className="text-sky-600 dark:text-sky-300" />
               <div>
-                <div className="text-xs font-bold text-white leading-none">{stats.windows_hosts}</div>
-                <div className="text-[10px] text-slate-400">Windows</div>
+                <div className="text-xs font-bold text-nx-text leading-none">{stats.windows_hosts}</div>
+                <div className="text-[10px] text-nx-muted">Windows</div>
               </div>
             </div>
           </div>
@@ -570,8 +556,8 @@ export function DashboardPage({
         {/* Recent Activity Timeline */}
         <GlassCard className="lg:col-span-3">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Clock size={14} className="text-sky-400" />
+            <h2 className="text-sm font-semibold text-nx-text flex items-center gap-2">
+              <Clock size={14} className="text-sky-600 dark:text-sky-400" />
               Recent Activity
             </h2>
           </div>
@@ -585,12 +571,12 @@ export function DashboardPage({
       {/* Compact AI Assistant Strip (preserves existing quick-prompt workflow) */}
       <GlassCard padding="sm" className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex items-center gap-2.5 shrink-0">
-          <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-violet-500/30 to-sky-500/30 border border-violet-400/30 flex items-center justify-center text-violet-200">
+          <div className="h-9 w-9 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-700 dark:text-violet-300">
             <Bot size={18} />
           </div>
           <div>
-            <div className="text-xs font-semibold text-white">Local AI Assistant</div>
-            <div className="text-[10px] text-slate-400">Ollama · Private LAN</div>
+            <div className="text-xs font-semibold text-nx-text">Local AI Assistant</div>
+            <div className="text-[10px] text-nx-muted">Ollama · Private LAN</div>
           </div>
         </div>
         <div className="flex-1 flex items-center gap-2">

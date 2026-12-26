@@ -138,7 +138,7 @@ def _delete_pending_revocation(session_uuid: str) -> None:
         db.close()
 
 
-def _load_persisted_token(session_uuid: str) -> tuple[Optional[str], str]:
+def _load_persisted_token(session_uuid: str) -> tuple[Optional[str], str, Optional[str]]:
     from app.core.database import SessionLocal
     from app.models.models import PendingTokenRevocation
     from app.services.enterprise_service import CredentialEncryptionError, decrypt_secret
@@ -151,13 +151,43 @@ def _load_persisted_token(session_uuid: str) -> tuple[Optional[str], str]:
             .first()
         )
         if not row:
-            return None, "rdp"
+            return None, "rdp", None
         try:
-            return decrypt_secret(row.encrypted_token), row.protocol
+            return decrypt_secret(row.encrypted_token), row.protocol, None
         except CredentialEncryptionError:
-            return None, row.protocol
+            return (
+                None,
+                row.protocol,
+                "Unable to decrypt stored token (encryption key missing or rotated)",
+            )
     except Exception:
-        return None, "rdp"
+        return None, "rdp", "Database error reading pending revocation"
+    finally:
+        db.close()
+
+
+def _mark_persisted_revocation_unreadable(session_uuid: str, error_summary: str) -> None:
+    from app.core.database import SessionLocal
+    from app.models.models import PendingTokenRevocation
+
+    now = datetime.now(timezone.utc)
+    db = SessionLocal()
+    try:
+        row = (
+            db.query(PendingTokenRevocation)
+            .filter(PendingTokenRevocation.session_uuid == session_uuid)
+            .first()
+        )
+        if not row:
+            return
+        row.attempts = (row.attempts or 0) + 1
+        row.last_error = (error_summary or "Unable to decrypt stored token")[:240]
+        backoff = min(300, 10 * (2 ** min(row.attempts - 1, 5)))
+        row.next_retry_at = now + timedelta(seconds=backoff)
+        row.updated_at = now
+        db.commit()
+    except Exception:
+        db.rollback()
     finally:
         db.close()
 
@@ -217,7 +247,9 @@ async def revoke_guacamole_token(session_uuid: str) -> bool:
         )
         protocol = _ACTIVE_TOKEN_PROTOCOLS.pop(session_uuid, "rdp")
         if not token:
-            token, protocol = _load_persisted_token(session_uuid)
+            token, protocol, load_err = _load_persisted_token(session_uuid)
+            if load_err:
+                _mark_persisted_revocation_unreadable(session_uuid, load_err)
         if not token:
             return False
 
@@ -251,16 +283,35 @@ async def revoke_guacamole_token(session_uuid: str) -> bool:
         return False
 
 
-async def retry_pending_guacamole_revocations() -> dict:
-    """Retry pending Guacamole token revocations from durable DB storage and memory fallback."""
+async def retry_pending_guacamole_revocations(force: bool = False) -> dict:
+    """Retry pending Guacamole token revocations from durable DB storage and memory fallback.
+
+    When force=False (default), persisted rows respect their exponential backoff `next_retry_at`.
+    When force=True (e.g. startup recovery), all pending rows are attempted immediately.
+    """
     from app.core.database import SessionLocal
     from app.models.models import PendingTokenRevocation
 
+    now = datetime.now(timezone.utc)
     pending_ids = set(_PENDING_REVOCATIONS.keys())
+    skipped_backoff = 0
+    unreadable = 0
     db = SessionLocal()
     try:
-        rows = db.query(PendingTokenRevocation.session_uuid).all()
-        for (suuid,) in rows:
+        rows = db.query(
+            PendingTokenRevocation.session_uuid,
+            PendingTokenRevocation.next_retry_at,
+        ).all()
+        for suuid, next_retry_at in rows:
+            if not force and next_retry_at is not None:
+                retry_ts = (
+                    next_retry_at
+                    if next_retry_at.tzinfo is not None
+                    else next_retry_at.replace(tzinfo=timezone.utc)
+                )
+                if retry_ts > now:
+                    skipped_backoff += 1
+                    continue
             pending_ids.add(suuid)
     except Exception:
         pass
@@ -272,11 +323,58 @@ async def retry_pending_guacamole_revocations() -> dict:
     for session_uuid in ordered_ids:
         if await revoke_guacamole_token(session_uuid):
             revoked += 1
+        elif session_uuid not in _PENDING_REVOCATIONS:
+            token_check, _, load_err = _load_persisted_token(session_uuid)
+            if token_check is None and (load_err or is_token_revocation_pending(session_uuid)):
+                unreadable += 1
     return {
         "attempted": len(ordered_ids),
         "revoked": revoked,
+        "skipped_backoff": skipped_backoff,
+        "unreadable": unreadable,
         "remaining": get_pending_revocation_count(),
     }
+
+
+async def _revocation_retry_worker(interval_seconds: float, stop_event: asyncio.Event) -> None:
+    """Periodic background loop retrying due Guacamole token revocations."""
+    interval = max(0.05, float(interval_seconds))
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+            break
+        except asyncio.TimeoutError:
+            pass
+        try:
+            await retry_pending_guacamole_revocations(force=False)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            # Never allow a transient failure to permanently kill the retry loop.
+            continue
+
+
+def start_revocation_retry_loop(
+    interval_seconds: float = 30.0,
+) -> tuple[asyncio.Task, asyncio.Event]:
+    """Start the periodic Guacamole revocation retry background task."""
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(_revocation_retry_worker(interval_seconds, stop_event))
+    return task, stop_event
+
+
+async def stop_revocation_retry_loop(
+    task: Optional[asyncio.Task], stop_event: Optional[asyncio.Event]
+) -> None:
+    """Gracefully stop the periodic Guacamole revocation retry background task."""
+    if stop_event is not None:
+        stop_event.set()
+    if task is not None and not task.done():
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):
+            pass
 
 
 def encrypt_guacamole_json(payload: dict, hex_key: str) -> str:

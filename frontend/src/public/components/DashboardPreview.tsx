@@ -67,18 +67,18 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
       />
 
       {/* Preview Window Frame */}
-      <div className="relative rounded-2xl border border-blue-400/25 bg-[#081022]/95 shadow-2xl shadow-blue-950/60 overflow-hidden">
+      <div className="relative rounded-2xl border border-blue-400/25 bg-nx-subtle shadow-2xl shadow-blue-950/60 overflow-hidden">
         {/* Subtle disclaimer strip distinguishing marketing preview from live console */}
-        <div className="flex items-center justify-between px-3.5 py-2 border-b border-slate-800/80 bg-[#060c1b]">
+        <div className="flex items-center justify-between px-3.5 py-2 border-b border-nx bg-nx-subtle">
           <div className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-rose-500/70" />
             <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/70" />
-            <span className="ml-2 text-[10px] font-medium text-slate-400 hidden sm:inline">
+            <span className="ml-2 text-[10px] font-medium text-nx-muted hidden sm:inline">
               NexusOps Console Preview
             </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-400/25 text-[10px] font-medium text-sky-300">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-400/25 text-[10px] font-medium text-sky-700 dark:text-sky-300">
             <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
             Sample Preview Data
           </span>
@@ -86,13 +86,13 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
 
         <div className="flex min-w-0">
           {/* Realistic Sidebar */}
-          <aside className="hidden sm:flex w-36 md:w-40 shrink-0 flex-col border-r border-slate-800/80 bg-[#070e1d] p-2.5 space-y-3">
+          <aside className="hidden sm:flex w-36 md:w-40 shrink-0 flex-col border-r border-nx bg-nx-subtle p-2.5 space-y-3">
             <div className="flex items-center gap-2 px-1.5 pt-0.5">
               <div className="h-6 w-6 rounded-md bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white shrink-0">
                 <ShieldCheck size={13} />
               </div>
-              <span className="text-xs font-bold text-white truncate">
-                Nexus<span className="text-sky-400">Ops</span>
+              <span className="text-xs font-bold text-nx-text truncate">
+                Nexus<span className="text-sky-700 dark:text-sky-400">Ops</span>
               </span>
             </div>
 
@@ -105,7 +105,7 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
                     className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-[10px] font-medium ${
                       item.active
                         ? "bg-blue-600 text-white shadow-sm shadow-blue-600/30"
-                        : "text-slate-400"
+                        : "text-nx-muted"
                     }`}
                   >
                     <Icon size={12} className="shrink-0" />
@@ -117,12 +117,12 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
           </aside>
 
           {/* Main Dashboard Area */}
-          <div className="flex-1 min-w-0 p-3 sm:p-4 space-y-3 bg-[#091226]">
+          <div className="flex-1 min-w-0 p-3 sm:p-4 space-y-3 bg-nx-surface">
             {/* Top Bar */}
             <div className="flex items-center justify-between gap-2">
-              <div className="text-sm font-semibold text-white">Dashboard</div>
+              <div className="text-sm font-semibold text-nx-text">Dashboard</div>
               <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-medium text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   All Systems Operational
                 </span>
@@ -134,51 +134,51 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
 
             {/* 4 Metric Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-              <div className="p-2.5 rounded-xl bg-[#0d1730] border border-slate-800/90 flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-blue-500/20 text-blue-400 shrink-0">
+              <div className="p-2.5 rounded-xl bg-nx-surface border border-nx flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-blue-500/20 text-blue-700 dark:text-blue-400 shrink-0">
                   <Server size={14} />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-base font-bold text-white leading-tight">24</div>
-                  <div className="text-[10px] text-slate-400 truncate">Total Hosts</div>
+                  <div className="text-base font-bold text-nx-text leading-tight">24</div>
+                  <div className="text-[10px] text-nx-muted truncate">Total Hosts</div>
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-[#0d1730] border border-emerald-500/20 flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 shrink-0">
+              <div className="p-2.5 rounded-xl bg-nx-surface border border-emerald-500/20 flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 shrink-0">
                   <CheckCircle2 size={14} />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-base font-bold text-white leading-tight">18</div>
-                  <div className="text-[10px] text-slate-400 truncate">Online</div>
+                  <div className="text-base font-bold text-nx-text leading-tight">18</div>
+                  <div className="text-[10px] text-nx-muted truncate">Online</div>
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-[#0d1730] border border-amber-500/20 flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-400 shrink-0">
+              <div className="p-2.5 rounded-xl bg-nx-surface border border-amber-500/20 flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">
                   <Play size={14} />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-base font-bold text-white leading-tight">6</div>
-                  <div className="text-[10px] text-slate-400 truncate">Running Jobs</div>
+                  <div className="text-base font-bold text-nx-text leading-tight">6</div>
+                  <div className="text-[10px] text-nx-muted truncate">Running Jobs</div>
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-[#0d1730] border border-purple-500/20 flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-purple-500/20 text-purple-300 shrink-0">
+              <div className="p-2.5 rounded-xl bg-nx-surface border border-purple-500/20 flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-purple-500/20 text-purple-700 dark:text-purple-300 shrink-0">
                   <TrendingUp size={14} />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-base font-bold text-white leading-tight">99.9%</div>
-                  <div className="text-[10px] text-slate-400 truncate">Uptime</div>
+                  <div className="text-base font-bold text-nx-text leading-tight">99.9%</div>
+                  <div className="text-[10px] text-nx-muted truncate">Uptime</div>
                 </div>
               </div>
             </div>
 
             {/* Chart + Recent Activity */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-              <div className="md:col-span-5 p-3 rounded-xl bg-[#0d1730] border border-slate-800/90 space-y-2">
-                <div className="text-[11px] font-semibold text-white">Infrastructure Overview</div>
+              <div className="md:col-span-5 p-3 rounded-xl bg-nx-surface border border-nx space-y-2">
+                <div className="text-[11px] font-semibold text-nx-text">Infrastructure Overview</div>
                 <div className="flex items-center gap-3">
                   <div className="relative h-24 w-24 shrink-0">
                     <ResponsiveContainer width="100%" height="100%">
@@ -198,8 +198,9 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
                         </Pie>
                         <Tooltip
                           contentStyle={{
-                            backgroundColor: "#0b1324",
-                            borderColor: "#1e3a8a",
+                            backgroundColor: "var(--nx-chart-tooltip-bg)",
+                            borderColor: "var(--nx-chart-tooltip-border)",
+                            color: "var(--nx-chart-tooltip-text)",
                             borderRadius: "8px",
                             fontSize: "10px",
                           }}
@@ -207,36 +208,36 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
                       </PieChart>
                     </ResponsiveContainer>
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-sm font-bold text-white leading-none">75%</span>
-                      <span className="text-[9px] text-emerald-400 mt-0.5">Online</span>
+                      <span className="text-sm font-bold text-nx-text leading-none">75%</span>
+                      <span className="text-[9px] text-emerald-700 dark:text-emerald-400 mt-0.5">Online</span>
                     </div>
                   </div>
                   <div className="space-y-1.5 text-[10px] min-w-0">
-                    <div className="flex items-center gap-2 text-slate-300">
+                    <div className="flex items-center gap-2 text-nx-secondary">
                       <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
-                      Online <strong className="text-white ml-auto">18</strong>
+                      Online <strong className="text-nx-text ml-auto">18</strong>
                     </div>
-                    <div className="flex items-center gap-2 text-slate-300">
+                    <div className="flex items-center gap-2 text-nx-secondary">
                       <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" />
-                      Offline <strong className="text-white ml-auto">6</strong>
+                      Offline <strong className="text-nx-text ml-auto">6</strong>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="md:col-span-7 p-3 rounded-xl bg-[#0d1730] border border-slate-800/90 space-y-2">
-                <div className="text-[11px] font-semibold text-white">Recent Activity</div>
+              <div className="md:col-span-7 p-3 rounded-xl bg-nx-surface border border-nx space-y-2">
+                <div className="text-[11px] font-semibold text-nx-text">Recent Activity</div>
                 <div className="space-y-1.5">
                   {RECENT_ACTIVITY.map((act) => (
                     <div
                       key={act.title}
-                      className="flex items-center justify-between gap-2 text-[10px] py-1 border-b border-slate-800/60 last:border-0"
+                      className="flex items-center justify-between gap-2 text-[10px] py-1 border-b border-nx last:border-0"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className={`h-2 w-2 rounded-full shrink-0 ${act.tone}`} />
-                        <span className="text-slate-200 truncate">{act.title}</span>
+                        <span className="text-nx-secondary truncate">{act.title}</span>
                       </div>
-                      <span className="text-slate-500 shrink-0">{act.time}</span>
+                      <span className="text-nx-subtle-text shrink-0">{act.time}</span>
                     </div>
                   ))}
                 </div>
@@ -246,8 +247,8 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
             {/* Latest Jobs + Host Status Indicators */}
             {!compact && (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-                <div className="md:col-span-7 p-3 rounded-xl bg-[#0d1730] border border-slate-800/90 space-y-2">
-                  <div className="text-[11px] font-semibold text-white">Latest Automation Jobs</div>
+                <div className="md:col-span-7 p-3 rounded-xl bg-nx-surface border border-nx space-y-2">
+                  <div className="text-[11px] font-semibold text-nx-text">Latest Automation Jobs</div>
                   <div className="space-y-1.5">
                     {LATEST_JOBS.map((job) => (
                       <div
@@ -255,9 +256,9 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
                         className="flex items-center justify-between gap-2 text-[10px]"
                       >
                         <div className="min-w-0">
-                          <span className="font-mono text-slate-200 truncate block">{job.name}</span>
+                          <span className="font-mono text-nx-secondary truncate block">{job.name}</span>
                         </div>
-                        <span className="text-slate-500 hidden sm:inline shrink-0">{job.target}</span>
+                        <span className="text-nx-subtle-text hidden sm:inline shrink-0">{job.target}</span>
                         <span className={`px-2 py-0.5 rounded-full text-[9px] font-medium shrink-0 ${job.cls}`}>
                           {job.status}
                         </span>
@@ -266,12 +267,12 @@ export function DashboardPreview({ compact = false }: DashboardPreviewProps) {
                   </div>
                 </div>
 
-                <div className="md:col-span-5 p-3 rounded-xl bg-[#0d1730] border border-slate-800/90 space-y-2">
-                  <div className="text-[11px] font-semibold text-white">Host Status</div>
+                <div className="md:col-span-5 p-3 rounded-xl bg-nx-surface border border-nx space-y-2">
+                  <div className="text-[11px] font-semibold text-nx-text">Host Status</div>
                   <div className="space-y-1.5">
                     {SAMPLE_HOSTS.map((h) => (
                       <div key={h.name} className="flex items-center justify-between gap-2 text-[10px]">
-                        <span className="font-mono text-slate-200 truncate">{h.name}</span>
+                        <span className="font-mono text-nx-secondary truncate">{h.name}</span>
                         <span
                           className={`inline-flex items-center gap-1 text-[9px] font-medium shrink-0 ${
                             h.online ? "text-emerald-400" : "text-rose-400"

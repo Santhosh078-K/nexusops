@@ -32,32 +32,35 @@ export function GlassModal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--nx-overlay-bg)" }}
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         className={cn(
           "glass-panel-strong w-full rounded-2xl overflow-hidden nexus-page-enter",
           maxWidth
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-white/10 flex items-start justify-between gap-3">
+        <div className="px-5 py-4 border-b border-nx-border flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-white">{title}</h2>
-            {description && <p className="text-xs text-slate-400 mt-0.5">{description}</p>}
+            <h2 className="text-sm font-semibold text-nx-text">{title}</h2>
+            {description && <p className="text-xs text-nx-muted mt-0.5">{description}</p>}
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-1 rounded-lg text-nx-muted hover:text-nx-text hover:bg-nx-hover transition-colors"
             aria-label="Close modal"
           >
             <X size={16} />
           </button>
         </div>
-        <div className="p-5 max-h-[75vh] overflow-y-auto">{children}</div>
+        <div className="p-5 max-h-[75vh] overflow-y-auto text-nx-text">{children}</div>
         {footer && (
-          <div className="px-5 py-3.5 border-t border-white/10 bg-slate-950/35 flex items-center justify-end gap-2">
+          <div className="px-5 py-3.5 border-t border-nx-border bg-nx-subtle flex items-center justify-end gap-2">
             {footer}
           </div>
         )}
@@ -93,30 +96,33 @@ export function GlassDrawer({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end backdrop-blur-sm"
+      style={{ backgroundColor: "var(--nx-overlay-bg)" }}
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
         className={cn(
-          "glass-panel-strong h-full w-full flex flex-col border-l border-white/15 nexus-page-enter",
+          "glass-panel-strong h-full w-full flex flex-col border-l border-nx-border nexus-page-enter",
           widthClass
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-white/10 flex items-start justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 border-b border-nx-border flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-white truncate">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-400 mt-0.5 truncate">{subtitle}</p>}
+            <h2 className="text-sm font-semibold text-nx-text truncate">{title}</h2>
+            {subtitle && <p className="text-xs text-nx-muted mt-0.5 truncate">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-1.5 rounded-lg text-nx-muted hover:text-nx-text hover:bg-nx-hover transition-colors"
             aria-label="Close drawer"
           >
             <X size={16} />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div className="flex-1 overflow-y-auto p-5 text-nx-text">{children}</div>
       </div>
     </div>
   );
@@ -162,11 +168,11 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="flex items-start gap-3 text-xs text-slate-300 leading-relaxed">
+      <div className="flex items-start gap-3 text-xs text-nx-secondary leading-relaxed">
         <div
           className={cn(
-            "p-2 rounded-xl shrink-0",
-            danger ? "bg-rose-500/15 text-rose-300" : "bg-sky-500/15 text-sky-300"
+            "p-2 rounded-xl shrink-0 border",
+            danger ? "nx-badge-error" : "nx-badge-info"
           )}
         >
           <AlertTriangle size={16} />
@@ -205,10 +211,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const iconMap = {
-    success: <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />,
-    error: <XCircle size={15} className="text-rose-400 shrink-0" />,
-    warning: <AlertTriangle size={15} className="text-amber-400 shrink-0" />,
-    info: <Info size={15} className="text-sky-400 shrink-0" />,
+    success: <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />,
+    error: <XCircle size={15} className="text-rose-600 dark:text-rose-400 shrink-0" />,
+    warning: <AlertTriangle size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />,
+    info: <Info size={15} className="text-sky-600 dark:text-sky-400 shrink-0" />,
   };
 
   return (
@@ -218,13 +224,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="glass-panel-strong pointer-events-auto rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-slate-100 nexus-page-enter"
+            className="glass-panel-strong pointer-events-auto rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-nx-text nexus-page-enter"
           >
             {iconMap[t.type]}
             <span className="flex-1">{t.message}</span>
             <button
               onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
-              className="text-slate-400 hover:text-white"
+              className="text-nx-muted hover:text-nx-text"
               aria-label="Dismiss notification"
             >
               <X size={13} />

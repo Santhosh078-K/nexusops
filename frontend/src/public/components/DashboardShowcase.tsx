@@ -76,7 +76,7 @@ export function DashboardShowcase() {
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium border transition-all ${
                 isActive
                   ? "bg-blue-600/20 border-blue-400/50 text-sky-300 shadow-sm shadow-blue-500/20"
-                  : "bg-[#0a1328] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                  : "bg-nx-surface border-nx text-nx-muted hover:text-nx-text hover:border-nx"
               }`}
             >
               <Icon size={14} />
@@ -86,9 +86,9 @@ export function DashboardShowcase() {
         })}
       </div>
 
-      <p className="text-center text-sm text-slate-400 max-w-2xl mx-auto">
+      <p className="text-center text-sm text-nx-muted max-w-2xl mx-auto">
         {currentTab.caption}{" "}
-        <span className="text-xs text-slate-500">(Sample UI preview data)</span>
+        <span className="text-xs text-nx-subtle-text">(Sample UI preview data)</span>
       </p>
 
       {/* Active Preview Panel */}
@@ -96,18 +96,18 @@ export function DashboardShowcase() {
         {active === "dashboard" && <DashboardPreview />}
 
         {active === "inventory" && (
-          <div className="rounded-2xl border border-blue-400/25 bg-[#081022] p-5 shadow-2xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Server size={16} className="text-blue-400" /> Inventory Management
+          <div className="rounded-2xl border border-blue-400/25 bg-nx-subtle p-5 shadow-2xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nx pb-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
+                <Server size={16} className="text-blue-700 dark:text-blue-400" /> Inventory Management
               </div>
-              <span className="text-[11px] text-sky-300 bg-blue-500/10 border border-blue-400/25 px-2.5 py-0.5 rounded-full">
+              <span className="text-[11px] text-sky-700 dark:text-sky-300 bg-blue-500/10 border border-blue-400/25 px-2.5 py-0.5 rounded-full">
                 Sample Preview
               </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="text-slate-400 border-b border-slate-800">
+                <thead className="text-nx-muted border-b border-nx">
                   <tr>
                     <th className="pb-2.5 pr-4">Hostname</th>
                     <th className="pb-2.5 pr-4">IP Address</th>
@@ -117,7 +117,7 @@ export function DashboardShowcase() {
                     <th className="pb-2.5">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-nx-divider">
                   {[
                     ["web-prod-01", "10.0.1.11", "Ubuntu 24.04", "SSH", "Linux Servers", "Online"],
                     ["db-core-02", "10.0.1.24", "Debian 12", "SSH", "Databases", "Online"],
@@ -125,11 +125,11 @@ export function DashboardShowcase() {
                     ["branch-pc-04", "10.0.2.48", "Windows 10", "WinRM", "Workstations", "Offline"],
                   ].map(([hn, ip, os, proto, grp, st]) => (
                     <tr key={hn}>
-                      <td className="py-3 pr-4 font-medium text-white">{hn}</td>
-                      <td className="py-3 pr-4 font-mono text-slate-300">{ip}</td>
-                      <td className="py-3 pr-4 text-slate-300">{os}</td>
-                      <td className="py-3 pr-4 text-sky-400">{proto}</td>
-                      <td className="py-3 pr-4 text-slate-400">{grp}</td>
+                      <td className="py-3 pr-4 font-medium text-nx-text">{hn}</td>
+                      <td className="py-3 pr-4 font-mono text-nx-secondary">{ip}</td>
+                      <td className="py-3 pr-4 text-nx-secondary">{os}</td>
+                      <td className="py-3 pr-4 text-sky-700 dark:text-sky-400">{proto}</td>
+                      <td className="py-3 pr-4 text-nx-muted">{grp}</td>
                       <td className="py-3">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
@@ -150,16 +150,16 @@ export function DashboardShowcase() {
         )}
 
         {active === "playbooks" && (
-          <div className="rounded-2xl border border-blue-400/25 bg-[#081022] p-5 shadow-2xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <FileCode2 size={16} className="text-cyan-400" /> linux_system_info_audit.yml
+          <div className="rounded-2xl border border-blue-400/25 bg-nx-subtle p-5 shadow-2xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nx pb-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
+                <FileCode2 size={16} className="text-cyan-700 dark:text-cyan-400" /> linux_system_info_audit.yml
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 size={12} /> Syntax Valid
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-500/15 text-sky-300">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-500/15 text-sky-700 dark:text-sky-300">
                   <ShieldCheck size={12} /> Hash Approved
                 </span>
                 <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-blue-600 text-white font-medium">
@@ -167,7 +167,7 @@ export function DashboardShowcase() {
                 </span>
               </div>
             </div>
-            <pre className="p-4 rounded-xl bg-[#050a18] border border-slate-800 text-xs font-mono text-sky-100 overflow-x-auto leading-relaxed">
+            <pre className="p-4 rounded-xl bg-nx-code border border-nx text-xs font-mono text-nx-code-text overflow-x-auto leading-relaxed">
 {`---
 - name: Linux System Information Audit (Read-Only)
   hosts: all
@@ -185,59 +185,59 @@ export function DashboardShowcase() {
         )}
 
         {active === "remote" && (
-          <div className="rounded-2xl border border-blue-400/25 bg-[#081022] p-5 shadow-2xl space-y-4">
-            <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3 text-xs">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/20 border border-blue-400/40 text-sky-300 font-medium">
+          <div className="rounded-2xl border border-blue-400/25 bg-nx-subtle p-5 shadow-2xl space-y-4">
+            <div className="flex flex-wrap items-center gap-2 border-b border-nx pb-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/20 border border-blue-400/40 text-sky-700 dark:text-sky-300 font-medium">
                 <Terminal size={13} /> SSH Terminal
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-subtle border border-nx text-nx-secondary">
                 <FolderOpen size={13} /> SFTP Files
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-subtle border border-nx text-nx-secondary">
                 <Monitor size={13} /> Windows RDP
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-subtle border border-nx text-nx-secondary">
                 <MonitorPlay size={13} /> VNC Desktop
               </span>
             </div>
-            <div className="rounded-xl bg-[#040812] border border-slate-800 p-4 font-mono text-xs space-y-1.5 text-slate-200">
-              <div className="text-sky-400">[NexusOps] Connected to web-prod-01 (10.0.1.11:22) as opsuser.</div>
-              <div className="text-emerald-400">[Security] Host key SHA-256 fingerprint verified and pinned.</div>
+            <div className="rounded-xl bg-nx-subtle border border-nx p-4 font-mono text-xs space-y-1.5 text-nx-secondary">
+              <div className="text-sky-700 dark:text-sky-400">[NexusOps] Connected to web-prod-01 (10.0.1.11:22) as opsuser.</div>
+              <div className="text-emerald-700 dark:text-emerald-400">[Security] Host key SHA-256 fingerprint verified and pinned.</div>
               <div>
-                <span className="text-emerald-400">opsuser@web-prod-01</span>:<span className="text-sky-400">~</span>$ uptime
+                <span className="text-emerald-700 dark:text-emerald-400">opsuser@web-prod-01</span>:<span className="text-sky-700 dark:text-sky-400">~</span>$ uptime
               </div>
-              <div className="text-slate-300"> 06:22:14 up 42 days, 11:08,  1 user,  load average: 0.14, 0.18, 0.21</div>
+              <div className="text-nx-secondary"> 06:22:14 up 42 days, 11:08,  1 user,  load average: 0.14, 0.18, 0.21</div>
               <div>
-                <span className="text-emerald-400">opsuser@web-prod-01</span>:<span className="text-sky-400">~</span>$ <span className="inline-block w-2 h-3.5 bg-sky-400 align-middle" />
+                <span className="text-emerald-700 dark:text-emerald-400">opsuser@web-prod-01</span>:<span className="text-sky-700 dark:text-sky-400">~</span>$ <span className="inline-block w-2 h-3.5 bg-sky-400 align-middle" />
               </div>
             </div>
           </div>
         )}
 
         {active === "reports" && (
-          <div className="rounded-2xl border border-blue-400/25 bg-[#081022] p-5 shadow-2xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Activity size={16} className="text-cyan-400" /> Monitoring &amp; Export Center
+          <div className="rounded-2xl border border-blue-400/25 bg-nx-subtle p-5 shadow-2xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nx pb-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
+                <Activity size={16} className="text-cyan-700 dark:text-cyan-400" /> Monitoring &amp; Export Center
               </div>
               <div className="flex items-center gap-2 text-[11px]">
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/30 text-emerald-300">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
                   <FileSpreadsheet size={12} /> Export CSV
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600/20 border border-blue-500/30 text-sky-300">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600/20 border border-blue-500/30 text-sky-700 dark:text-sky-300">
                   <FileText size={12} /> Export PDF
                 </span>
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               {[
-                { label: "Total Runs", value: "148", cls: "text-white" },
+                { label: "Total Runs", value: "148", cls: "text-nx-text" },
                 { label: "Successful", value: "141", cls: "text-emerald-400" },
                 { label: "Failed", value: "7", cls: "text-rose-400" },
                 { label: "Success Rate", value: "95.3%", cls: "text-sky-400" },
               ].map((stat) => (
-                <div key={stat.label} className="p-3.5 rounded-xl bg-[#0d1730] border border-slate-800">
-                  <div className="text-[11px] text-slate-400">{stat.label}</div>
+                <div key={stat.label} className="p-3.5 rounded-xl bg-nx-surface border border-nx">
+                  <div className="text-[11px] text-nx-muted">{stat.label}</div>
                   <div className={`text-xl font-bold mt-1 ${stat.cls}`}>{stat.value}</div>
                 </div>
               ))}

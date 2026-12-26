@@ -192,22 +192,22 @@ export function TunnelsTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <Shield size={14} className="text-emerald-400" />
-          All listeners bind strictly to loopback (<span className="font-mono text-slate-300">127.0.0.1</span> /{" "}
-          <span className="font-mono text-slate-300">localhost</span>).
+        <div className="flex items-center gap-2 text-xs text-nx-muted">
+          <Shield size={14} className="text-emerald-700 dark:text-emerald-400" />
+          All listeners bind strictly to loopback (<span className="font-mono text-nx-secondary">127.0.0.1</span> /{" "}
+          <span className="font-mono text-nx-secondary">localhost</span>).
         </div>
         <div className="flex gap-2">
           <button
             onClick={openCreate}
             disabled={hosts.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white text-xs font-medium border border-slate-700"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-nx-text text-xs font-medium border border-nx"
           >
             <Plus size={14} /> Add Tunnel
           </button>
           <button
             onClick={loadAll}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0c1526] hover:bg-slate-800 text-slate-200 text-xs border border-slate-800"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-nx-surface hover:bg-nx-chip text-nx-secondary text-xs border border-nx"
           >
             <RefreshCw size={13} /> Refresh
           </button>
@@ -230,10 +230,10 @@ export function TunnelsTab({
         </div>
       )}
 
-      <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
+      <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#08101f] text-slate-400 uppercase text-[11px] border-b border-slate-800">
+            <thead className="bg-nx-subtle text-nx-muted uppercase text-[11px] border-b border-nx">
               <tr>
                 <th className="py-3 px-4 font-medium">Tunnel</th>
                 <th className="py-3 px-4 font-medium">Type</th>
@@ -243,10 +243,10 @@ export function TunnelsTab({
                 <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-nx-divider">
               {tunnelProfiles.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="py-12 text-center text-sm text-nx-subtle-text">
                     No SSH tunnel profiles configured yet. Click Add Tunnel to create one.
                   </td>
                 </tr>
@@ -260,30 +260,30 @@ export function TunnelsTab({
                       ? "Remote (-R)"
                       : "Dynamic (-D)";
                   return (
-                    <tr key={tp.id} className="hover:bg-slate-800/25">
+                    <tr key={tp.id} className="hover:bg-nx-chip">
                       <td className="py-3.5 px-4">
-                        <div className="text-[13px] font-semibold text-white">{tp.name}</div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[13px] font-semibold text-nx-text">{tp.name}</div>
+                        <div className="text-[11px] text-nx-subtle-text">
                           Last started: {formatRelativeTime(tp.last_started_at)}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <span className="px-2 py-0.5 rounded bg-slate-800 text-blue-300 font-medium text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-nx-chip text-blue-700 dark:text-blue-300 font-medium text-[11px]">
                           {typeLabel}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-slate-200">
+                      <td className="py-3.5 px-4 font-mono text-nx-secondary">
                         <span className="inline-flex items-center gap-1.5">
                           {tp.bind_address}:{tp.listen_port}
-                          <ArrowRight size={12} className="text-slate-500" />
+                          <ArrowRight size={12} className="text-nx-subtle-text" />
                           {tp.tunnel_type === "dynamic"
                             ? "SOCKS5 proxy"
                             : `${tp.target_host}:${tp.target_port}`}
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="text-slate-200">{tp.hostname || `host#${tp.host_id}`}</div>
-                        <div className="text-[11px] font-mono text-slate-400">
+                        <div className="text-nx-secondary">{tp.hostname || `host#${tp.host_id}`}</div>
+                        <div className="text-[11px] font-mono text-nx-muted">
                           {tp.ssh_username}:{tp.ssh_port}
                         </div>
                       </td>
@@ -294,13 +294,13 @@ export function TunnelsTab({
                               ? "bg-emerald-500/15 text-emerald-300"
                               : tp.status === "failed"
                               ? "bg-rose-500/15 text-rose-300"
-                              : "bg-slate-800 text-slate-400"
+                              : "bg-nx-chip text-nx-muted"
                           }`}
                         >
                           {isRunning ? "Active" : tp.status}
                         </span>
                         {!isRunning && tp.last_error && (
-                          <div className="text-[11px] text-rose-400 mt-1 max-w-xs truncate" title={tp.last_error}>
+                          <div className="text-[11px] text-rose-700 dark:text-rose-400 mt-1 max-w-xs truncate" title={tp.last_error}>
                             {tp.last_error}
                           </div>
                         )}
@@ -333,7 +333,7 @@ export function TunnelsTab({
                             onClick={() => openEdit(tp)}
                             disabled={isRunning}
                             title={isRunning ? "Stop tunnel before editing" : "Edit tunnel"}
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-300"
+                            className="p-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-nx-secondary"
                           >
                             <Pencil size={13} />
                           </button>
@@ -343,7 +343,7 @@ export function TunnelsTab({
                               setDeleteTarget(tp);
                             }}
                             title="Delete tunnel"
-                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400"
+                            className="p-1.5 rounded-lg bg-nx-chip hover:bg-rose-500/20 text-rose-700 dark:text-rose-400"
                           >
                             <Trash2 size={13} />
                           </button>
@@ -363,41 +363,41 @@ export function TunnelsTab({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-lg bg-[#0c1526] border border-slate-700 rounded-2xl p-6 space-y-4 text-xs my-8"
+            className="w-full max-w-lg bg-nx-surface border border-nx rounded-2xl p-6 space-y-4 text-xs my-8"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">
+              <h3 className="text-base font-bold text-nx-text">
                 {editing ? "Edit SSH Tunnel" : "Add SSH Tunnel"}
               </h3>
-              <button type="button" onClick={() => setShowModal(false)} className="text-slate-400">
+              <button type="button" onClick={() => setShowModal(false)} className="text-nx-muted">
                 <X size={18} />
               </button>
             </div>
 
-            <div className="p-3 rounded-lg bg-[#08101f] border border-slate-800 text-slate-300 leading-relaxed">
+            <div className="p-3 rounded-lg bg-nx-subtle border border-nx text-nx-secondary leading-relaxed">
               {TUNNEL_HELP[tunnelType]}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-slate-300 mb-1 font-medium">Tunnel Name</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Tunnel Name</label>
                 <input
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Internal Postgres DB"
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">SSH Jump Host</label>
+                <label className="block text-nx-secondary mb-1 font-medium">SSH Jump Host</label>
                 <select
                   value={hostId}
                   onChange={(e) => {
                     setHostId(Number(e.target.value));
                     setProfileId("");
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 >
                   {hosts.map((h) => (
                     <option key={h.id} value={h.id}>
@@ -407,7 +407,7 @@ export function TunnelsTab({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Saved Credentials</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Saved Credentials</label>
                 <select
                   value={profileId}
                   onChange={(e) => {
@@ -419,7 +419,7 @@ export function TunnelsTab({
                       setSshPort(p.ssh_port);
                     }
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 >
                   <option value="">Control-node SSH key</option>
                   {hostProfiles.map((p) => (
@@ -430,16 +430,16 @@ export function TunnelsTab({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">SSH Username</label>
+                <label className="block text-nx-secondary mb-1 font-medium">SSH Username</label>
                 <input
                   required
                   value={sshUser}
                   onChange={(e) => setSshUser(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">SSH Port</label>
+                <label className="block text-nx-secondary mb-1 font-medium">SSH Port</label>
                 <input
                   required
                   type="number"
@@ -447,15 +447,15 @@ export function TunnelsTab({
                   max={65535}
                   value={sshPort}
                   onChange={(e) => setSshPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Forwarding Type</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Forwarding Type</label>
                 <select
                   value={tunnelType}
                   onChange={(e) => setTunnelType(e.target.value as "local" | "remote" | "dynamic")}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 >
                   <option value="local">Local Forwarding (-L)</option>
                   <option value="remote">Remote Forwarding (-R)</option>
@@ -463,18 +463,18 @@ export function TunnelsTab({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Bind Address (loopback)</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Bind Address (loopback)</label>
                 <select
                   value={bindAddress}
                   onChange={(e) => setBindAddress(e.target.value as "127.0.0.1" | "localhost")}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 >
                   <option value="127.0.0.1">127.0.0.1</option>
                   <option value="localhost">localhost</option>
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1 font-medium">Listen Port (1024–65535)</label>
+                <label className="block text-nx-secondary mb-1 font-medium">Listen Port (1024–65535)</label>
                 <input
                   required
                   type="number"
@@ -482,22 +482,22 @@ export function TunnelsTab({
                   max={65535}
                   value={listenPort}
                   onChange={(e) => setListenPort(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                 />
               </div>
               {tunnelType !== "dynamic" && (
                 <>
                   <div>
-                    <label className="block text-slate-300 mb-1 font-medium">Destination Host</label>
+                    <label className="block text-nx-secondary mb-1 font-medium">Destination Host</label>
                     <input
                       required
                       value={targetHost}
                       onChange={(e) => setTargetHost(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-300 mb-1 font-medium">Destination Port</label>
+                    <label className="block text-nx-secondary mb-1 font-medium">Destination Port</label>
                     <input
                       required
                       type="number"
@@ -505,15 +505,15 @@ export function TunnelsTab({
                       max={65535}
                       value={targetPort}
                       onChange={(e) => setTargetPort(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
                     />
                   </div>
                 </>
               )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">
+            <div className="flex justify-end gap-2 pt-2 border-t border-nx">
+              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg bg-nx-chip text-nx-secondary">
                 Cancel
               </button>
               <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold">
@@ -526,15 +526,15 @@ export function TunnelsTab({
 
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
-            <h3 className="text-base font-bold text-white">Delete Tunnel</h3>
-            <p className="text-slate-400 text-sm">
-              Delete <span className="text-white font-semibold">{deleteTarget.name}</span>? Any active listener will be stopped.
+          <div className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-4 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Delete Tunnel</h3>
+            <p className="text-nx-muted text-sm">
+              Delete <span className="text-nx-text font-semibold">{deleteTarget.name}</span>? Any active listener will be stopped.
             </p>
             {deleteError && (
               <div
                 role="alert"
-                className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300"
+                className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300"
               >
                 <AlertTriangle size={14} className="shrink-0 mt-0.5" />
                 <span>{deleteError}</span>
@@ -549,7 +549,7 @@ export function TunnelsTab({
                   setDeleteError(null);
                   setDeleteTarget(null);
                 }}
-                className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+                className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary disabled:opacity-40"
               >
                 Cancel
               </button>

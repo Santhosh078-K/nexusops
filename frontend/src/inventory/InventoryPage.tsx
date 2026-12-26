@@ -128,22 +128,22 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
     { label: "Windows Hosts", value: summary?.windows_hosts ?? 0, icon: Monitor, color: "text-indigo-400" },
     { label: "Online", value: summary?.online_hosts ?? 0, icon: Wifi, color: "text-emerald-400" },
     { label: "Offline", value: summary?.offline_hosts ?? 0, icon: WifiOff, color: "text-red-400" },
-    { label: "Unknown", value: summary?.unknown_hosts ?? 0, icon: HelpCircle, color: "text-slate-400" },
+    { label: "Unknown", value: summary?.unknown_hosts ?? 0, icon: HelpCircle, color: "text-nx-muted" },
   ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold text-white">Inventory Management</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h2 className="text-xl font-semibold text-nx-text">Inventory Management</h2>
+          <p className="text-xs text-nx-muted mt-0.5">
             Manage Linux & Windows hosts, import Ansible INI inventories, and verify connectivity.
           </p>
         </div>
         <div className="flex items-center gap-2.5">
           <button
             onClick={loadData}
-            className="px-3 py-2 rounded-lg bg-[#0a1120] border border-slate-800 text-slate-300 hover:text-white text-sm flex items-center gap-2"
+            className="px-3 py-2 rounded-lg bg-nx-surface border border-nx text-nx-secondary hover:text-nx-text text-sm flex items-center gap-2"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
             Refresh
@@ -164,11 +164,11 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
           return (
             <div
               key={c.label}
-              className="p-4 rounded-xl bg-[#0a1120] border border-slate-800/80 flex items-center justify-between"
+              className="p-4 rounded-xl bg-nx-surface border border-nx flex items-center justify-between"
             >
               <div>
-                <p className="text-xs text-slate-400">{c.label}</p>
-                <p className="text-2xl font-semibold text-white mt-1">{c.value}</p>
+                <p className="text-xs text-nx-muted">{c.label}</p>
+                <p className="text-2xl font-semibold text-nx-text mt-1">{c.value}</p>
               </div>
               <Icon className={`w-6 h-6 ${c.color}`} />
             </div>
@@ -176,9 +176,9 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
         })}
       </div>
 
-      <div className="p-4 rounded-xl bg-[#0a1120] border border-slate-800/80 flex flex-wrap items-center gap-3">
+      <div className="p-4 rounded-xl bg-nx-surface border border-nx flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-nx-muted absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
@@ -187,7 +187,7 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
               setPage(1);
             }}
             placeholder="Search hostname, IP, OS..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-teal-500"
+            className="w-full pl-9 pr-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary focus:outline-none focus:border-teal-500"
           />
         </div>
 
@@ -197,7 +197,7 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
             setGroupId(e.target.value ? Number(e.target.value) : "");
             setPage(1);
           }}
-          className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200"
+          className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary"
         >
           <option value="">All Groups</option>
           {groups.map((g) => (
@@ -213,7 +213,7 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
             setOsFilter(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200"
+          className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary"
         >
           <option value="">All OS</option>
           <option value="linux">Linux</option>
@@ -226,7 +226,7 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
             setConnFilter(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200"
+          className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary"
         >
           <option value="">All Connections</option>
           <option value="ssh">SSH</option>
@@ -239,7 +239,7 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
             setStatusFilter(e.target.value);
             setPage(1);
           }}
-          className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-slate-200"
+          className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-secondary"
         >
           <option value="">All Statuses</option>
           <option value="online">Online</option>
@@ -254,10 +254,10 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
         </div>
       )}
 
-      <div className="rounded-xl bg-[#0a1120] border border-slate-800/80 overflow-hidden">
+      <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-[#060b16] text-xs text-slate-400 border-b border-slate-800">
+            <thead className="bg-nx-subtle text-xs text-nx-muted border-b border-nx">
               <tr>
                 {[
                   { key: "hostname", label: "Hostname" },
@@ -272,7 +272,7 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
                   <th
                     key={col.key}
                     onClick={() => col.key !== "group" && col.key !== "os_version" && handleSort(col.key)}
-                    className="px-4 py-3 font-medium cursor-pointer hover:text-white select-none"
+                    className="px-4 py-3 font-medium cursor-pointer hover:text-nx-text select-none"
                   >
                     <span className="inline-flex items-center gap-1">
                       {col.label}
@@ -285,23 +285,23 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60 text-slate-300">
+            <tbody className="divide-y divide-nx-divider text-nx-secondary">
               {loading && hosts.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={9} className="px-4 py-8 text-center text-nx-muted">
                     Loading inventory hosts...
                   </td>
                 </tr>
               ) : hosts.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={9} className="px-4 py-8 text-center text-nx-muted">
                     No hosts found. Click &ldquo;Import Inventory&rdquo; to add hosts from an Ansible INI file.
                   </td>
                 </tr>
               ) : (
                 hosts.map((h) => (
-                  <tr key={h.id} className="hover:bg-slate-800/30 transition">
-                    <td className="px-4 py-3 font-medium text-white">
+                  <tr key={h.id} className="hover:bg-nx-chip transition">
+                    <td className="px-4 py-3 font-medium text-nx-text">
                       <button
                         onClick={() => setSelectedHostId(h.id)}
                         className="hover:text-teal-300 text-left"
@@ -321,20 +321,20 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
                             ? "bg-emerald-500/15 text-emerald-300"
                             : h.status === "offline"
                             ? "bg-red-500/15 text-red-300"
-                            : "bg-slate-700/60 text-slate-300"
+                            : "bg-slate-700/60 text-nx-secondary"
                         }`}
                       >
                         {h.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-400">
+                    <td className="px-4 py-3 text-xs text-nx-muted">
                       {h.last_checked ? new Date(h.last_checked).toLocaleString() : "Never"}
                     </td>
                     <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                       <button
                         onClick={() => handleQuickTest(h.id)}
                         disabled={testingHostId === h.id}
-                        className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 disabled:opacity-50"
+                        className="px-2.5 py-1 rounded-md bg-nx-chip hover:bg-nx-hover text-xs text-nx-secondary disabled:opacity-50"
                       >
                         {testingHostId === h.id ? "Testing..." : "Test"}
                       </button>
@@ -352,7 +352,7 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
           </table>
         </div>
 
-        <div className="flex items-center justify-between px-4 py-3 border-t border-slate-800 bg-[#060b16] text-xs text-slate-400">
+        <div className="flex items-center justify-between px-4 py-3 border-t border-nx bg-nx-subtle text-xs text-nx-muted">
           <span>
             Showing {hosts.length} of {total} hosts (Page {page} of {totalPages})
           </span>
@@ -360,14 +360,14 @@ export function InventoryPage({ initialSearch = "" }: InventoryPageProps) {
             <button
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1}
-              className="p-1.5 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+              className="p-1.5 rounded-lg bg-nx-chip text-nx-secondary disabled:opacity-40"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page >= totalPages}
-              className="p-1.5 rounded-lg bg-slate-800 text-slate-300 disabled:opacity-40"
+              className="p-1.5 rounded-lg bg-nx-chip text-nx-secondary disabled:opacity-40"
             >
               <ChevronRight className="w-4 h-4" />
             </button>

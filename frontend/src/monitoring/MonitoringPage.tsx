@@ -73,12 +73,12 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400">
+          <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-400">
             <Activity size={20} />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-white">Zabbix Infrastructure Monitoring</h1>
-            <p className="text-xs text-slate-400">
+            <h1 className="text-lg font-bold text-nx-text">Zabbix Infrastructure Monitoring</h1>
+            <p className="text-xs text-nx-muted">
               {config?.is_connected
                 ? `Connected to ${config.server_url} (API v${config.api_version})`
                 : "Zabbix not connected — configure server URL and API token."}
@@ -88,7 +88,7 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
         <div className="flex gap-2">
           <button
             onClick={loadAll}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs border border-slate-700"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-nx-chip text-nx-secondary text-xs border border-nx"
           >
             <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
           </button>
@@ -119,52 +119,52 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">
           {error}
         </div>
       )}
 
       {dash && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80">
-            <div className="text-[11px] text-slate-400">Monitored Hosts</div>
-            <div className="text-xl font-bold text-white mt-1">{dash.total_monitored_hosts}</div>
+          <div className="p-4 rounded-xl bg-nx-surface border border-nx">
+            <div className="text-[11px] text-nx-muted">Monitored Hosts</div>
+            <div className="text-xl font-bold text-nx-text mt-1">{dash.total_monitored_hosts}</div>
           </div>
-          <div className="p-4 rounded-xl bg-[#0b1324] border border-emerald-500/20">
-            <div className="text-[11px] text-slate-400">Available</div>
-            <div className="text-xl font-bold text-emerald-400 mt-1">{dash.available_hosts}</div>
+          <div className="p-4 rounded-xl bg-nx-surface border border-emerald-500/20">
+            <div className="text-[11px] text-nx-muted">Available</div>
+            <div className="text-xl font-bold text-emerald-700 dark:text-emerald-400 mt-1">{dash.available_hosts}</div>
           </div>
-          <div className="p-4 rounded-xl bg-[#0b1324] border border-rose-500/20">
-            <div className="text-[11px] text-slate-400">Unavailable</div>
-            <div className="text-xl font-bold text-rose-400 mt-1">{dash.unavailable_hosts}</div>
+          <div className="p-4 rounded-xl bg-nx-surface border border-rose-500/20">
+            <div className="text-[11px] text-nx-muted">Unavailable</div>
+            <div className="text-xl font-bold text-rose-700 dark:text-rose-400 mt-1">{dash.unavailable_hosts}</div>
           </div>
-          <div className="p-4 rounded-xl bg-[#0b1324] border border-amber-500/20">
-            <div className="text-[11px] text-slate-400">Active Problems</div>
-            <div className="text-xl font-bold text-amber-400 mt-1">{dash.active_problems}</div>
+          <div className="p-4 rounded-xl bg-nx-surface border border-amber-500/20">
+            <div className="text-[11px] text-nx-muted">Active Problems</div>
+            <div className="text-xl font-bold text-amber-700 dark:text-amber-400 mt-1">{dash.active_problems}</div>
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3">
-          <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
-            <Server size={14} className="text-blue-400" /> Synchronized Zabbix Hosts ({hosts.length})
+        <div className="p-4 rounded-xl bg-nx-surface border border-nx space-y-3">
+          <h3 className="text-xs font-semibold text-nx-text flex items-center gap-1.5">
+            <Server size={14} className="text-blue-700 dark:text-blue-400" /> Synchronized Zabbix Hosts ({hosts.length})
           </h3>
           {hosts.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">
+            <div className="py-6 text-center text-xs text-nx-muted">
               {loading ? "Loading Zabbix hosts..." : "No Zabbix hosts synchronized yet."}
             </div>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto">
               {hosts.map((h) => (
-                <div key={h.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 flex justify-between text-xs">
+                <div key={h.id} className="p-2.5 rounded-lg bg-nx-subtle border border-nx flex justify-between text-xs">
                   <div>
-                    <div className="font-semibold text-white">{h.zabbix_host_name}</div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="font-semibold text-nx-text">{h.zabbix_host_name}</div>
+                    <div className="text-[11px] text-nx-muted">
                       ID: {h.zabbix_host_id} • Mapped Inv ID: {h.inventory_host_id || "Unmatched"}
                     </div>
                   </div>
-                  <span className={`px-2 py-0.5 rounded text-[10px] self-start ${h.availability === "available" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"}`}>
+                  <span className={`px-2 py-0.5 rounded text-[10px] self-start ${h.availability === "available" ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400" : "bg-rose-500/20 text-rose-700 dark:text-rose-400"}`}>
                     {h.availability}
                   </span>
                 </div>
@@ -173,21 +173,21 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
           )}
         </div>
 
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3">
-          <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
-            <AlertTriangle size={14} className="text-amber-400" /> Active Problems ({problems.length})
+        <div className="p-4 rounded-xl bg-nx-surface border border-nx space-y-3">
+          <h3 className="text-xs font-semibold text-nx-text flex items-center gap-1.5">
+            <AlertTriangle size={14} className="text-amber-700 dark:text-amber-400" /> Active Problems ({problems.length})
           </h3>
           {problems.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">
+            <div className="py-6 text-center text-xs text-nx-muted">
               {loading ? "Loading Zabbix problems..." : "No active Zabbix problems."}
             </div>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto">
               {problems.map((p) => (
-                <div key={p.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 flex justify-between items-center text-xs">
+                <div key={p.id} className="p-2.5 rounded-lg bg-nx-subtle border border-nx flex justify-between items-center text-xs">
                   <div>
-                    <div className="font-semibold text-white">{p.problem_name}</div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="font-semibold text-nx-text">{p.problem_name}</div>
+                    <div className="text-[11px] text-nx-muted">
                       Host: {p.hostname} • Severity: {p.severity} • {p.acknowledged ? "Acknowledged" : "Unacknowledged"}
                     </div>
                   </div>
@@ -205,7 +205,7 @@ export function MonitoringPage({ user }: MonitoringPageProps) {
                           setError(err instanceof Error ? err.message : "Failed to acknowledge problem");
                         }
                       }}
-                      className="px-2 py-1 rounded bg-amber-600/20 text-amber-300 text-[11px]"
+                      className="px-2 py-1 rounded bg-amber-600/20 text-amber-700 dark:text-amber-300 text-[11px]"
                     >
                       Ack
                     </button>

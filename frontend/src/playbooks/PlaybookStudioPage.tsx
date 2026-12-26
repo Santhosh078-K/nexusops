@@ -92,11 +92,11 @@ export function PlaybookStudioPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold text-white flex items-center gap-2">
+        <h2 className="text-xl font-semibold text-nx-text flex items-center gap-2">
           <Sparkles className="w-5 h-5 text-teal-400" />
           Playbook Studio
         </h2>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <p className="text-xs text-nx-muted mt-0.5">
           Generate Ansible playbook drafts from natural language or reusable templates.
         </p>
       </div>
@@ -107,7 +107,7 @@ export function PlaybookStudioPage() {
           className={`px-3.5 py-2 rounded-lg text-sm font-medium ${
             tab === "nl"
               ? "bg-teal-500/20 text-teal-300 border border-teal-500/40"
-              : "bg-[#0a1120] text-slate-400 border border-slate-800"
+              : "bg-nx-surface text-nx-muted border border-nx"
           }`}
         >
           Template-Assisted Builder
@@ -117,7 +117,7 @@ export function PlaybookStudioPage() {
           className={`px-3.5 py-2 rounded-lg text-sm font-medium ${
             tab === "templates"
               ? "bg-teal-500/20 text-teal-300 border border-teal-500/40"
-              : "bg-[#0a1120] text-slate-400 border border-slate-800"
+              : "bg-nx-surface text-nx-muted border border-nx"
           }`}
         >
           Template Gallery
@@ -125,18 +125,18 @@ export function PlaybookStudioPage() {
       </div>
 
       {tab === "nl" ? (
-        <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-4">
+        <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-4">
           <div className="flex flex-wrap gap-3">
             <input
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="e.g., Check disk usage on all Linux servers"
-              className="flex-1 min-w-[240px] px-3.5 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+              className="flex-1 min-w-[240px] px-3.5 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
             />
             <select
               value={osType}
               onChange={(e) => setOsType(e.target.value)}
-              className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+              className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
             >
               <option value="linux">Linux</option>
               <option value="windows">Windows</option>
@@ -163,10 +163,10 @@ export function PlaybookStudioPage() {
                 setDraftContent(t.content);
                 setOsType(t.os_compatibility);
               }}
-              className="p-4 rounded-xl bg-[#0a1120] border border-slate-800/80 hover:border-teal-500/40 cursor-pointer space-y-1.5"
+              className="p-4 rounded-xl bg-nx-surface border border-nx hover:border-teal-500/40 cursor-pointer space-y-1.5"
             >
-              <div className="text-sm font-semibold text-white">{t.name}</div>
-              <div className="text-xs text-slate-400">{t.description}</div>
+              <div className="text-sm font-semibold text-nx-text">{t.name}</div>
+              <div className="text-xs text-nx-muted">{t.description}</div>
               <div className="text-[11px] text-teal-400 uppercase pt-1">{t.os_compatibility}</div>
             </div>
           ))}
@@ -174,7 +174,7 @@ export function PlaybookStudioPage() {
       )}
 
       {warnings.length > 0 && (
-        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs space-y-1">
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs space-y-1">
           <div className="font-semibold flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4" />
             Potentially Dangerous Tasks Detected
@@ -191,33 +191,33 @@ export function PlaybookStudioPage() {
         </div>
       )}
       {message && (
-        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
+        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-sm flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" />
           {message}
         </div>
       )}
 
       {draftContent && (
-        <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-4">
+        <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <input
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
               placeholder="Playbook name"
-              className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white"
+              className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text"
             />
             <input
               value={draftPath}
               onChange={(e) => setDraftPath(e.target.value)}
               placeholder="Relative path"
-              className="px-3 py-2 rounded-lg bg-[#060b16] border border-slate-800 text-sm text-white font-mono"
+              className="px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-sm text-nx-text font-mono"
             />
           </div>
           <textarea
             rows={12}
             value={draftContent}
             onChange={(e) => setDraftContent(e.target.value)}
-            className="w-full p-3 rounded-lg bg-[#060b16] border border-slate-800 text-xs font-mono text-teal-100"
+            className="w-full p-3 rounded-lg bg-nx-subtle border border-nx text-xs font-mono text-teal-100"
           />
           <button
             onClick={handleSaveDraft}

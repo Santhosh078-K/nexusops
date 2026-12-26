@@ -55,8 +55,8 @@ export function SolutionsPage({ onNavigate }: SolutionsPageProps) {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 space-y-10">
       <div className="text-center space-y-3 max-w-2xl mx-auto">
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-white">Solutions</h1>
-        <p className="text-sm sm:text-base text-slate-400">
+        <h1 className="text-3xl sm:text-4xl font-extrabold text-nx-text">Solutions</h1>
+        <p className="text-sm sm:text-base text-nx-muted">
           Built for system administrators operating self-hosted infrastructure across Linux and
           Windows environments.
         </p>
@@ -68,14 +68,14 @@ export function SolutionsPage({ onNavigate }: SolutionsPageProps) {
           return (
             <div
               key={sol.title}
-              className="p-6 rounded-2xl bg-[#0a1328] border border-slate-800 space-y-4"
+              className="p-6 rounded-2xl bg-nx-surface border border-nx space-y-4"
             >
-              <div className="inline-flex p-3 rounded-xl bg-blue-500/15 border border-blue-500/25 text-sky-400">
+              <div className="inline-flex p-3 rounded-xl bg-blue-500/15 border border-blue-500/25 text-sky-700 dark:text-sky-400">
                 <Icon size={22} />
               </div>
-              <h2 className="text-lg font-bold text-white">{sol.title}</h2>
-              <p className="text-sm text-slate-400 leading-relaxed">{sol.description}</p>
-              <ul className="space-y-1.5 text-xs text-slate-300">
+              <h2 className="text-lg font-bold text-nx-text">{sol.title}</h2>
+              <p className="text-sm text-nx-muted leading-relaxed">{sol.description}</p>
+              <ul className="space-y-1.5 text-xs text-nx-secondary">
                 {sol.bullets.map((b) => (
                   <li key={b} className="flex items-center gap-2">
                     <span className="h-1.5 w-1.5 rounded-full bg-sky-400 shrink-0" />

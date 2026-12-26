@@ -61,20 +61,20 @@ export function AiAssistantPage({ initialPrompt = "" }: AiAssistantPageProps) {
           <Bot size={20} />
         </div>
         <div>
-          <h1 className="text-lg font-bold text-white">Local AI Automation (Ollama)</h1>
-          <p className="text-xs text-slate-400">
+          <h1 className="text-lg font-bold text-nx-text">Local AI Automation (Ollama)</h1>
+          <p className="text-xs text-nx-muted">
             100% local AI playbook generation &amp; troubleshooting — no external cloud AI.
           </p>
         </div>
       </div>
 
-      {err && <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">{err}</div>}
+      {err && <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">{err}</div>}
 
-      <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 flex flex-wrap items-center gap-3 text-xs">
+      <div className="p-4 rounded-xl bg-nx-surface border border-nx flex flex-wrap items-center gap-3 text-xs">
         <input
           value={endpoint}
           onChange={(e) => setEndpoint(e.target.value)}
-          className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white w-64"
+          className="px-3 py-1.5 rounded-lg bg-nx-subtle border border-nx text-nx-text w-64"
           placeholder="http://localhost:11434"
         />
         <button
@@ -105,7 +105,7 @@ export function AiAssistantPage({ initialPrompt = "" }: AiAssistantPageProps) {
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
             aria-label="Select Ollama model"
-            className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+            className="px-3 py-1.5 rounded-lg bg-nx-subtle border border-nx text-nx-text"
           >
             {models.map((m) => (
               <option key={m} value={m}>{m}</option>
@@ -115,8 +115,8 @@ export function AiAssistantPage({ initialPrompt = "" }: AiAssistantPageProps) {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3 text-xs">
-          <h3 className="font-semibold text-white flex items-center gap-1.5">
+        <div className="p-4 rounded-xl bg-nx-surface border border-nx space-y-3 text-xs">
+          <h3 className="font-semibold text-nx-text flex items-center gap-1.5">
             <Sparkles size={14} className="text-purple-400" /> AI Playbook Generator (Review Required)
           </h3>
           <textarea
@@ -124,7 +124,7 @@ export function AiAssistantPage({ initialPrompt = "" }: AiAssistantPageProps) {
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="Describe the automation (e.g. Check disk usage on all Linux servers)..."
-            className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+            className="w-full p-2.5 rounded-lg bg-nx-subtle border border-nx text-nx-text"
           />
           <button
             disabled={generating || !prompt.trim()}
@@ -148,22 +148,22 @@ export function AiAssistantPage({ initialPrompt = "" }: AiAssistantPageProps) {
             <Play size={13} /> {generating ? "Generating..." : "Generate Validated YAML"}
           </button>
           {generatedYaml && (
-            <pre className="p-3 rounded-lg bg-slate-950 text-emerald-300 overflow-x-auto max-h-60">
+            <pre className="p-3 rounded-lg bg-nx-subtle text-emerald-700 dark:text-emerald-300 overflow-x-auto max-h-60">
               {generatedYaml}
             </pre>
           )}
         </div>
 
-        <div className="p-4 rounded-xl bg-[#0b1324] border border-slate-800/80 space-y-3 text-xs">
-          <h3 className="font-semibold text-white flex items-center gap-1.5">
-            <Wrench size={14} className="text-amber-400" /> AI Troubleshooting Assistant
+        <div className="p-4 rounded-xl bg-nx-surface border border-nx space-y-3 text-xs">
+          <h3 className="font-semibold text-nx-text flex items-center gap-1.5">
+            <Wrench size={14} className="text-amber-700 dark:text-amber-400" /> AI Troubleshooting Assistant
           </h3>
           <textarea
             rows={3}
             value={errorText}
             onChange={(e) => setErrorText(e.target.value)}
             placeholder="Paste failed Ansible job error output (secrets are automatically redacted)..."
-            className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-white"
+            className="w-full p-2.5 rounded-lg bg-nx-subtle border border-nx text-nx-text"
           />
           <button
             disabled={analyzing || !errorText.trim()}
@@ -187,7 +187,7 @@ export function AiAssistantPage({ initialPrompt = "" }: AiAssistantPageProps) {
             {analyzing ? "Analyzing..." : "Analyze Error"}
           </button>
           {analysis && (
-            <div className="p-3 rounded-lg bg-slate-950 text-slate-200 whitespace-pre-wrap max-h-60 overflow-y-auto">
+            <div className="p-3 rounded-lg bg-nx-subtle text-nx-secondary whitespace-pre-wrap max-h-60 overflow-y-auto">
               {analysis}
             </div>
           )}

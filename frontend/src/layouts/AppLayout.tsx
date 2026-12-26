@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import type { User } from "../types";
 import { CommandPalette, type CommandItem } from "../components/glass";
+import { useTheme } from "../theme/ThemeProvider";
 
 export type NavSection =
   | "dashboard"
@@ -42,6 +43,7 @@ export type NavSection =
   | "studio"
   | "recommendations"
   | "ai"
+  | "ai_center"
   | "jobs"
   | "schedules"
   | "deployments"
@@ -75,7 +77,8 @@ const PRIMARY_NAV: NavItem[] = [
   { id: "playbooks", label: "Automation", group: "Automation", icon: FileCode2, description: "Playbook library & execution" },
   { id: "studio", label: "Template Studio", group: "Automation", icon: FileCode2, description: "Create & version YAML playbooks" },
   { id: "jobs", label: "Jobs & Queue", group: "Automation", icon: Workflow, description: "Live & historical playbook runs" },
-  { id: "ai", label: "AI Assistant", group: "Automation", icon: Bot, description: "Local Ollama playbook assistant" },
+  { id: "ai", label: "Local AI", group: "Automation", icon: Bot, description: "Legacy Ollama generator" },
+  { id: "ai_center", label: "AI Command Center", group: "AI Operations", icon: Bot, description: "Multi-agent ops workspace" },
   { id: "deployments", label: "Deployments", group: "Software", icon: Package, description: "MSI, EXE & DEB rollout manager" },
   { id: "remote", label: "Remote Access", group: "Remote", icon: Terminal, adminOnly: true, description: "SSH, SFTP, Tunnels, VNC & RDP" },
   { id: "rdp", label: "Windows RDP", group: "Remote", icon: Monitor, adminOnly: true, description: "Guacamole HTML5 Windows desktop" },
@@ -89,7 +92,7 @@ const PRIMARY_NAV: NavItem[] = [
 
 const SIDEBAR_GROUPS: { label: string; ids: NavSection[] }[] = [
   { label: "", ids: ["dashboard"] },
-  { label: "OPERATIONS", ids: ["inventory", "playbooks", "deployments", "remote", "monitoring"] },
+  { label: "OPERATIONS", ids: ["inventory", "playbooks", "deployments", "remote", "monitoring", "ai_center"] },
   { label: "INSIGHTS", ids: ["reports", "schedules"] },
   { label: "SYSTEM", ids: ["users", "audit", "settings"] },
 ];
@@ -97,7 +100,7 @@ const SIDEBAR_GROUPS: { label: string; ids: NavSection[] }[] = [
 function NexusLogo({ collapsed }: { collapsed?: boolean }) {
   return (
     <div className="flex items-center gap-3 min-w-0">
-      <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-500 to-violet-600 flex items-center justify-center shadow-[0_0_24px_-4px_rgba(56,189,248,0.6)] shrink-0">
+      <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-violet-600 flex items-center justify-center shadow-md shrink-0">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path
             d="M4.5 18.5V6.5C4.5 5.4 5.8 4.9 6.6 5.6L17.4 18.4C18.2 19.1 19.5 18.6 19.5 17.5V5.5"
@@ -110,10 +113,10 @@ function NexusLogo({ collapsed }: { collapsed?: boolean }) {
       </div>
       {!collapsed && (
         <div className="min-w-0">
-          <div className="text-[17px] font-bold tracking-tight text-white leading-tight truncate">
-            Nexus<span className="text-sky-400">Ops</span>
+          <div className="text-[17px] font-bold tracking-tight text-nx-text leading-tight truncate">
+            Nexus<span className="text-sky-600 dark:text-sky-400">Ops</span>
           </div>
-          <div className="text-[10px] text-slate-400 leading-tight truncate">
+          <div className="text-[10px] text-nx-muted leading-tight truncate">
             Infrastructure Operations
           </div>
         </div>
@@ -130,34 +133,12 @@ export function AppLayout({
   onLogout,
   children,
 }: AppLayoutProps) {
+  const { theme, isDark, toggleTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">(() => {
-    try {
-      return localStorage.getItem("nexusops_theme") === "light" ? "light" : "dark";
-    } catch {
-      return "dark";
-    }
-  });
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "light") {
-      root.classList.remove("dark");
-      root.classList.add("light");
-    } else {
-      root.classList.remove("light");
-      root.classList.add("dark");
-    }
-    try {
-      localStorage.setItem("nexusops_theme", theme);
-    } catch {
-      // ignore storage errors
-    }
-  }, [theme]);
 
   useEffect(() => {
     let active = true;
@@ -173,17 +154,29 @@ export function AppLayout({
     };
   }, []);
 
-  // Global Ctrl+K / Cmd+K shortcut
+  // Global Ctrl+K / Cmd+K shortcut — never hijack inside inputs, editors, or xterm terminals.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPaletteOpen((v) => !v);
-      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "k") return;
+
+      const target = e.target as HTMLElement | null;
+      const inEditable = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable ||
+            target.closest(".xterm"))
+      );
+      if (inEditable && !paletteOpen) return;
+
+      e.preventDefault();
+      setPaletteOpen((v) => !v);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [paletteOpen]);
 
   const visibleItems = useMemo(
     () => PRIMARY_NAV.filter((it) => !it.adminOnly || user.role === "administrator"),
@@ -219,7 +212,7 @@ export function AppLayout({
         description: "Toggle interface appearance",
         group: "Preferences",
         icon: theme === "dark" ? Sun : Moon,
-        action: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
+        action: toggleTheme,
       },
       {
         id: "logout",
@@ -230,7 +223,7 @@ export function AppLayout({
         action: onLogout,
       },
     ],
-    [visibleItems, onSelectSection, theme, onLogout]
+    [visibleItems, onSelectSection, theme, toggleTheme, onLogout]
   );
 
   const isNavHighlighted = (id: NavSection) => {
@@ -245,11 +238,13 @@ export function AppLayout({
     const isCollapsed = collapsed && !isMobile;
     return (
       <div className="relative flex flex-col h-full overflow-hidden">
-        {/* Ambient sidebar glow wave matching reference */}
+        {/* Subtle ambient Aurora Glass sidebar wave */}
         <svg
           aria-hidden="true"
           viewBox="0 0 280 220"
-          className="pointer-events-none absolute bottom-0 left-0 w-full opacity-55"
+          className={`pointer-events-none absolute bottom-0 left-0 w-full ${
+            isDark ? "opacity-25" : "opacity-10"
+          }`}
           preserveAspectRatio="none"
         >
           <defs>
@@ -287,7 +282,7 @@ export function AppLayout({
           {!isMobile && !isCollapsed && (
             <button
               onClick={() => setCollapsed(true)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="p-1.5 rounded-lg text-nx-muted hover:text-nx-text hover:bg-nx-hover transition-colors"
               title="Collapse sidebar"
               aria-label="Collapse sidebar"
             >
@@ -300,7 +295,7 @@ export function AppLayout({
           <div className="relative z-10 flex justify-center pb-2">
             <button
               onClick={() => setCollapsed(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="p-1.5 rounded-lg text-nx-muted hover:text-nx-text hover:bg-nx-hover transition-colors"
               title="Expand sidebar"
               aria-label="Expand sidebar"
             >
@@ -319,7 +314,7 @@ export function AppLayout({
             return (
               <div key={gi} className="space-y-1">
                 {grp.label && !isCollapsed && (
-                  <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold tracking-widest text-slate-500 uppercase">
+                  <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold tracking-widest text-nx-subtle-text uppercase">
                     {grp.label}
                   </div>
                 )}
@@ -340,7 +335,7 @@ export function AppLayout({
                       } ${
                         active
                           ? "glass-pill-active text-white"
-                          : "text-slate-300/85 hover:text-white hover:bg-white/[0.06] border border-transparent"
+                          : "text-nx-secondary hover:text-nx-text hover:bg-nx-hover border border-transparent"
                       }`}
                     >
                       <Icon
@@ -356,7 +351,7 @@ export function AppLayout({
                         !active && (
                           <ChevronRight
                             size={13}
-                            className="text-slate-500 group-hover:text-slate-300 transition-colors"
+                            className="text-nx-subtle-text group-hover:text-nx-text transition-colors"
                           />
                         )}
                     </button>
@@ -372,41 +367,51 @@ export function AppLayout({
           <div className="relative">
             <button
               onClick={() => setProfileMenuOpen((v) => !v)}
-              className={`glass-panel w-full rounded-2xl p-2.5 flex items-center gap-2.5 hover:border-sky-400/35 transition-colors ${
+              className={`glass-panel w-full rounded-2xl p-2.5 flex items-center gap-2.5 hover:border-nx-border-strong transition-colors ${
                 isCollapsed ? "justify-center" : ""
               }`}
               title={isCollapsed ? `${user.username} (${user.role})` : undefined}
             >
-              <div className="h-9 w-9 rounded-full bg-gradient-to-br from-sky-500/35 to-violet-600/35 border border-white/20 flex items-center justify-center text-xs font-bold text-white uppercase shrink-0">
+              <div className="h-9 w-9 rounded-full bg-gradient-to-br from-sky-500 to-violet-600 flex items-center justify-center text-xs font-bold text-white uppercase shrink-0">
                 {user.username.slice(0, 2)}
               </div>
               {!isCollapsed && (
                 <>
                   <div className="min-w-0 flex-1 text-left">
-                    <div className="text-xs font-semibold text-white truncate leading-tight">
+                    <div className="text-xs font-semibold text-nx-text truncate leading-tight">
                       {user.username}
                     </div>
-                    <div className="text-[10px] text-slate-400 capitalize truncate leading-tight mt-0.5">
+                    <div className="text-[10px] text-nx-muted capitalize truncate leading-tight mt-0.5">
                       {user.role === "administrator" ? "System Administrator" : user.role}
                     </div>
                   </div>
-                  <ChevronDown size={14} className="text-slate-400 shrink-0" />
+                  <ChevronDown size={14} className="text-nx-muted shrink-0" />
                 </>
               )}
             </button>
 
             {profileMenuOpen && (
               <div
-                className="glass-panel-strong absolute bottom-full left-0 mb-2 w-48 rounded-xl p-1.5 space-y-0.5 z-50 nexus-page-enter"
+                className="glass-panel-strong absolute bottom-full left-0 mb-2 w-52 rounded-xl p-1.5 space-y-0.5 z-50 nexus-page-enter"
                 onMouseLeave={() => setProfileMenuOpen(false)}
               >
+                <button
+                  onClick={() => {
+                    toggleTheme();
+                    setProfileMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-nx-secondary hover:text-nx-text hover:bg-nx-hover"
+                >
+                  {isDark ? <Sun size={13} /> : <Moon size={13} />}
+                  {isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                </button>
                 {user.role === "administrator" && (
                   <button
                     onClick={() => {
                       setProfileMenuOpen(false);
                       onSelectSection("settings");
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-200 hover:bg-white/10"
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-nx-secondary hover:text-nx-text hover:bg-nx-hover"
                   >
                     <Settings size={13} /> System Settings
                   </button>
@@ -416,7 +421,7 @@ export function AppLayout({
                     setProfileMenuOpen(false);
                     onLogout();
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15"
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-600 dark:text-rose-300 hover:bg-rose-500/15"
                 >
                   <LogOut size={13} /> Sign Out
                 </button>
@@ -429,18 +434,19 @@ export function AppLayout({
   };
 
   return (
-    <div className="nexus-app-canvas flex h-screen overflow-hidden text-slate-100 relative">
+    <div className="nexus-app-canvas flex h-screen overflow-hidden text-nx-text relative">
       {/* Subtle grid texture */}
-      <div className="pointer-events-none fixed inset-0 nexus-grid-bg opacity-25" aria-hidden="true" />
+      <div className="pointer-events-none fixed inset-0 nexus-grid-bg opacity-35" aria-hidden="true" />
 
       {/* Mobile Sidebar Drawer */}
       {mobileOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm"
+          className="lg:hidden fixed inset-0 z-50 backdrop-blur-sm"
+          style={{ backgroundColor: "var(--nx-overlay-bg)" }}
           onClick={() => setMobileOpen(false)}
         >
           <aside
-            className="glass-panel-strong w-64 h-full border-r border-white/10"
+            className="glass-panel-strong w-64 h-full border-r border-nx-border"
             onClick={(e) => e.stopPropagation()}
           >
             {renderSidebarContent(true)}
@@ -451,10 +457,10 @@ export function AppLayout({
       {/* Desktop Glass Sidebar */}
       <aside
         className={`hidden lg:flex relative z-20 ${
-          collapsed ? "w-[74px]" : "w-64"
-        } shrink-0 p-3 pr-0 transition-all duration-200`}
+          collapsed ? "w-[76px]" : "w-60 xl:w-64"
+        } shrink-0 p-2.5 lg:p-3 pr-0 transition-all duration-200`}
       >
-        <div className="glass-panel-strong w-full h-full rounded-3xl overflow-hidden">
+        <div className="glass-panel-strong w-full h-full rounded-2xl overflow-hidden">
           {renderSidebarContent(false)}
         </div>
       </aside>
@@ -462,11 +468,11 @@ export function AppLayout({
       {/* Main Column */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Top Glass Navigation Bar */}
-        <header className="h-[72px] px-4 lg:px-6 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-16 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <button
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="lg:hidden glass-panel p-2 rounded-xl text-slate-300 hover:text-white"
+              className="lg:hidden glass-panel p-2 rounded-xl text-nx-secondary hover:text-nx-text"
               aria-label="Toggle navigation menu"
             >
               {mobileOpen ? <X size={18} /> : <Menu size={18} />}
@@ -476,72 +482,72 @@ export function AppLayout({
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="glass-panel w-full max-w-xl h-11 rounded-2xl px-4 flex items-center gap-3 text-left text-slate-400 hover:border-sky-400/35 transition-colors cursor-pointer"
+              className="glass-panel w-full max-w-xl h-10 rounded-xl px-3.5 flex items-center gap-3 text-left text-nx-muted hover:border-nx-border-strong transition-colors cursor-pointer"
               aria-label="Open global command palette"
             >
-              <Search size={16} className="text-slate-400 shrink-0" />
+              <Search size={15} className="text-nx-subtle-text shrink-0" />
               <span className="text-xs sm:text-sm truncate flex-1">
                 Search hosts, playbooks, jobs...
               </span>
-              <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/10 text-[10px] font-medium text-slate-300 shrink-0">
+              <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-lg bg-nx-chip border border-nx-border text-[10px] font-medium text-nx-secondary shrink-0">
                 Ctrl + K
               </kbd>
             </button>
 
             {/* Breadcrumb pill on xl screens */}
-            <div className="hidden xl:flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0 pl-2">
+            <div className="hidden xl:flex items-center gap-1.5 text-[11px] text-nx-muted shrink-0 pl-2">
               <span>{currentMeta.group}</span>
               <ChevronRight size={12} />
-              <span className="text-slate-200 font-medium">{currentMeta.label}</span>
+              <span className="text-nx-text font-medium">{currentMeta.label}</span>
             </div>
           </div>
 
           {/* Right Controls */}
           <div className="flex items-center gap-2 shrink-0">
             {apiHealthy === false && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-400/30 text-[10px] font-medium text-rose-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+              <span className="nx-badge-error hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-medium">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
                 API Offline
               </span>
             )}
 
             <button
               onClick={() => onSelectSection("jobs")}
-              className="glass-panel h-10 w-10 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:border-sky-400/35 transition-colors relative"
+              className="glass-panel h-9 w-9 rounded-xl flex items-center justify-center text-nx-secondary hover:text-nx-text hover:border-nx-border-strong transition-colors relative"
               title="Jobs & Notifications"
               aria-label="Notifications"
             >
-              <Bell size={17} strokeWidth={1.8} />
+              <Bell size={16} strokeWidth={1.8} />
               <span
-                className={`absolute top-2.5 right-2.5 h-1.5 w-1.5 rounded-full ${
-                  apiHealthy === false ? "bg-rose-400" : "bg-sky-400"
+                className={`absolute top-2 right-2 h-1.5 w-1.5 rounded-full ${
+                  apiHealthy === false ? "bg-rose-500" : "bg-sky-500"
                 }`}
               />
             </button>
 
             <a
               href="/documentation"
-              className="glass-panel hidden sm:flex h-10 w-10 rounded-xl items-center justify-center text-slate-300 hover:text-white hover:border-sky-400/35 transition-colors"
+              className="glass-panel hidden sm:flex h-9 w-9 rounded-xl items-center justify-center text-nx-secondary hover:text-nx-text hover:border-nx-border-strong transition-colors"
               title="Documentation"
               aria-label="Documentation"
             >
-              <HelpCircle size={17} strokeWidth={1.8} />
+              <HelpCircle size={16} strokeWidth={1.8} />
             </a>
 
             <button
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              className="glass-panel h-10 w-10 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:border-sky-400/35 transition-colors"
-              title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              onClick={toggleTheme}
+              className="glass-panel h-9 w-9 rounded-xl flex items-center justify-center text-nx-secondary hover:text-nx-text hover:border-nx-border-strong transition-colors"
+              title={isDark ? "Switch to light theme" : "Switch to dark theme"}
               aria-label="Toggle theme"
             >
-              {theme === "dark" ? <Sun size={17} strokeWidth={1.8} /> : <Moon size={17} strokeWidth={1.8} />}
+              {isDark ? <Sun size={16} strokeWidth={1.8} /> : <Moon size={16} strokeWidth={1.8} />}
             </button>
           </div>
         </header>
 
         {/* Sub-navigation context strip for grouped sections */}
         {["playbooks", "studio", "recommendations", "jobs", "ai", "inventory", "onboarding", "remote", "rdp", "terminal"].includes(activeSection) && (
-          <div className="px-4 lg:px-6 pb-2 flex items-center gap-1.5 overflow-x-auto shrink-0">
+          <div className="px-3 sm:px-4 lg:px-6 pb-2 flex items-center gap-1.5 overflow-x-auto shrink-0">
             {["inventory", "onboarding"].includes(activeSection) && (
               <>
                 <SubTab active={activeSection === "inventory"} label="Hosts" onClick={() => onSelectSection("inventory")} />
@@ -569,7 +575,7 @@ export function AppLayout({
         )}
 
         {/* Main Scrollable View */}
-        <main className="nexus-module-surface flex-1 overflow-y-auto px-4 lg:px-6 pb-6">
+        <main className="flex-1 overflow-y-auto px-3 sm:px-4 lg:px-6 pb-6">
           <div key={activeSection} className="nexus-page-enter max-w-[1600px] mx-auto">
             {children}
           </div>
@@ -600,10 +606,10 @@ function SubTab({
     <button
       type="button"
       onClick={onClick}
-      className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
+      className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all border ${
         active
-          ? "bg-sky-500/20 border border-sky-400/35 text-sky-200 shadow-[0_0_16px_-8px_rgba(56,189,248,0.6)]"
-          : "text-slate-400 border border-transparent hover:text-slate-100 hover:bg-white/[0.05]"
+          ? "nx-badge-info"
+          : "text-nx-muted border-transparent hover:text-nx-text hover:bg-nx-hover"
       }`}
     >
       {label}

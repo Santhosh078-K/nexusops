@@ -141,7 +141,7 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
 
   if (loading) {
     return (
-      <div className="p-8 rounded-xl bg-[#0a1120] border border-slate-800/80 text-center text-slate-400 text-sm">
+      <div className="p-8 rounded-xl bg-nx-surface border border-nx text-center text-nx-muted text-sm">
         Loading host details...
       </div>
     );
@@ -149,11 +149,11 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
 
   if (error || !host) {
     return (
-      <div className="p-6 rounded-xl bg-[#0a1120] border border-red-500/30 text-red-300 space-y-3">
+      <div className="p-6 rounded-xl bg-nx-surface border border-red-500/30 text-red-300 space-y-3">
         <p className="text-sm">{error || "Host not found"}</p>
         <button
           onClick={onBack}
-          className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs hover:bg-slate-700"
+          className="px-3 py-1.5 rounded-lg bg-nx-chip text-nx-secondary text-xs hover:bg-nx-hover"
         >
           Back to Inventory
         </button>
@@ -170,26 +170,26 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
-            className="p-2 rounded-lg bg-[#0a1120] border border-slate-800 text-slate-400 hover:text-white"
+            className="p-2 rounded-lg bg-nx-surface border border-nx text-nx-muted hover:text-nx-text"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="text-xl font-semibold text-white">{host.hostname}</h2>
+              <h2 className="text-xl font-semibold text-nx-text">{host.hostname}</h2>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
                   host.status === "online"
                     ? "bg-emerald-500/15 text-emerald-300"
                     : host.status === "offline"
                     ? "bg-red-500/15 text-red-300"
-                    : "bg-slate-700/60 text-slate-300"
+                    : "bg-slate-700/60 text-nx-secondary"
                 }`}
               >
                 {host.status}
               </span>
             </div>
-            <p className="text-xs text-slate-400 font-mono mt-0.5">{host.ip_address}</p>
+            <p className="text-xs text-nx-muted font-mono mt-0.5">{host.ip_address}</p>
           </div>
         </div>
 
@@ -231,7 +231,7 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
             <button
               type="button"
               onClick={() => handleTest(pendingJobId)}
-              className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium"
+              className="px-3 py-1 rounded-lg bg-nx-chip hover:bg-nx-hover text-nx-text text-xs font-medium"
             >
               Resume Checking
             </button>
@@ -240,62 +240,62 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+        <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
             <Server className="w-4 h-4 text-teal-400" />
             Host Information
           </div>
           <dl className="space-y-2 text-xs">
             <div className="flex justify-between">
-              <dt className="text-slate-400">Group</dt>
-              <dd className="text-slate-200">{host.group_name || "—"}</dd>
+              <dt className="text-nx-muted">Group</dt>
+              <dd className="text-nx-secondary">{host.group_name || "—"}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Connection Type</dt>
-              <dd className="text-slate-200 uppercase">{host.connection_type}</dd>
+              <dt className="text-nx-muted">Connection Type</dt>
+              <dd className="text-nx-secondary uppercase">{host.connection_type}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Ansible Port</dt>
-              <dd className="text-slate-200">{host.ansible_port ?? "Default"}</dd>
+              <dt className="text-nx-muted">Ansible Port</dt>
+              <dd className="text-nx-secondary">{host.ansible_port ?? "Default"}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Ansible User</dt>
-              <dd className="text-slate-200">{host.ansible_user || "Default"}</dd>
+              <dt className="text-nx-muted">Ansible User</dt>
+              <dd className="text-nx-secondary">{host.ansible_user || "Default"}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Last Checked</dt>
-              <dd className="text-slate-200">
+              <dt className="text-nx-muted">Last Checked</dt>
+              <dd className="text-nx-secondary">
                 {host.last_checked ? new Date(host.last_checked).toLocaleString() : "Never"}
               </dd>
             </div>
           </dl>
         </div>
 
-        <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Cpu className="w-4 h-4 text-sky-400" />
+        <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
+            <Cpu className="w-4 h-4 text-sky-700 dark:text-sky-400" />
             OS Information (Collected Facts)
           </div>
           <dl className="space-y-2 text-xs">
             <div className="flex justify-between">
-              <dt className="text-slate-400">Operating System</dt>
-              <dd className="text-slate-200">{host.operating_system || "—"}</dd>
+              <dt className="text-nx-muted">Operating System</dt>
+              <dd className="text-nx-secondary">{host.operating_system || "—"}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">OS Version</dt>
-              <dd className="text-slate-200">{host.os_version || "—"}</dd>
+              <dt className="text-nx-muted">OS Version</dt>
+              <dd className="text-nx-secondary">{host.os_version || "—"}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Kernel</dt>
-              <dd className="text-slate-200">{String(facts.ansible_kernel ?? "—")}</dd>
+              <dt className="text-nx-muted">Kernel</dt>
+              <dd className="text-nx-secondary">{String(facts.ansible_kernel ?? "—")}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Architecture</dt>
-              <dd className="text-slate-200">{String(facts.ansible_architecture ?? "—")}</dd>
+              <dt className="text-nx-muted">Architecture</dt>
+              <dd className="text-nx-secondary">{String(facts.ansible_architecture ?? "—")}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Memory / vCPUs</dt>
-              <dd className="text-slate-200">
+              <dt className="text-nx-muted">Memory / vCPUs</dt>
+              <dd className="text-nx-secondary">
                 {facts.ansible_memtotal_mb
                   ? `${facts.ansible_memtotal_mb} MB / ${facts.ansible_processor_vcpus ?? "?"} vCPU`
                   : "—"}
@@ -304,31 +304,31 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
           </dl>
         </div>
 
-        <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Globe className="w-4 h-4 text-indigo-400" />
+        <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
+            <Globe className="w-4 h-4 text-indigo-700 dark:text-indigo-400" />
             Network Information (Collected Facts)
           </div>
           <dl className="space-y-2 text-xs">
             <div className="flex justify-between">
-              <dt className="text-slate-400">FQDN</dt>
-              <dd className="text-slate-200">{String(facts.ansible_fqdn ?? "—")}</dd>
+              <dt className="text-nx-muted">FQDN</dt>
+              <dd className="text-nx-secondary">{String(facts.ansible_fqdn ?? "—")}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Default IPv4</dt>
-              <dd className="text-slate-200 font-mono">
+              <dt className="text-nx-muted">Default IPv4</dt>
+              <dd className="text-nx-secondary font-mono">
                 {defaultIpv4?.address ? String(defaultIpv4.address) : host.ip_address}
               </dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Interface</dt>
-              <dd className="text-slate-200">
+              <dt className="text-nx-muted">Interface</dt>
+              <dd className="text-nx-secondary">
                 {defaultIpv4?.interface ? String(defaultIpv4.interface) : "—"}
               </dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-slate-400">Interfaces</dt>
-              <dd className="text-slate-200 truncate max-w-[180px]">
+              <dt className="text-nx-muted">Interfaces</dt>
+              <dd className="text-nx-secondary truncate max-w-[180px]">
                 {Array.isArray(facts.ansible_interfaces)
                   ? (facts.ansible_interfaces as string[]).join(", ")
                   : "—"}
@@ -339,19 +339,19 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+        <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
             <Activity className="w-4 h-4 text-teal-400" />
             Connectivity Check History
           </div>
           {host.connectivity_history.length === 0 ? (
-            <p className="text-xs text-slate-400">No connectivity checks recorded yet.</p>
+            <p className="text-xs text-nx-muted">No connectivity checks recorded yet.</p>
           ) : (
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {host.connectivity_history.map((c) => (
                 <div
                   key={c.id}
-                  className="p-3 rounded-lg bg-[#060b16] border border-slate-800/70 text-xs space-y-1"
+                  className="p-3 rounded-lg bg-nx-subtle border border-nx text-xs space-y-1"
                 >
                   <div className="flex items-center justify-between">
                     <span
@@ -361,36 +361,36 @@ export function HostDetailView({ hostId, onBack, onHostUpdated }: HostDetailView
                     >
                       {c.status.toUpperCase()} {c.error_type ? `(${c.error_type})` : ""}
                     </span>
-                    <span className="text-slate-400">
+                    <span className="text-nx-muted">
                       {new Date(c.checked_at).toLocaleString()}
                     </span>
                   </div>
-                  {c.message && <p className="text-slate-300">{c.message}</p>}
+                  {c.message && <p className="text-nx-secondary">{c.message}</p>}
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        <div className="p-5 rounded-xl bg-[#0a1120] border border-slate-800/80 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <History className="w-4 h-4 text-sky-400" />
+        <div className="p-5 rounded-xl bg-nx-surface border border-nx space-y-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-nx-text">
+            <History className="w-4 h-4 text-sky-700 dark:text-sky-400" />
             Automation History
           </div>
           {host.automation_history.length === 0 ? (
-            <p className="text-xs text-slate-400">No playbook runs recorded for this host yet.</p>
+            <p className="text-xs text-nx-muted">No playbook runs recorded for this host yet.</p>
           ) : (
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {host.automation_history.map((a) => (
                 <div
                   key={a.job_id}
-                  className="p-3 rounded-lg bg-[#060b16] border border-slate-800/70 text-xs flex items-center justify-between"
+                  className="p-3 rounded-lg bg-nx-subtle border border-nx text-xs flex items-center justify-between"
                 >
                   <div>
-                    <div className="font-medium text-slate-200">
+                    <div className="font-medium text-nx-secondary">
                       {a.playbook_name || `Job #${a.job_id}`}
                     </div>
-                    <div className="text-slate-400">
+                    <div className="text-nx-muted">
                       {a.started_at ? new Date(a.started_at).toLocaleString() : "—"}
                     </div>
                   </div>

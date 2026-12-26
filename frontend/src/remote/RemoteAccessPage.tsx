@@ -200,10 +200,10 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-xl font-bold text-white tracking-tight">Remote Access</h1>
+            <h1 className="text-xl font-bold text-nx-text tracking-tight">Remote Access</h1>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {remoteHealth && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0c1526] border border-slate-800 text-slate-300">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-nx-surface border border-nx text-nx-secondary">
                   <ShieldCheck
                     size={13}
                     className={
@@ -231,13 +231,13 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                 {rdpStatus?.configured ? "RDP/VNC Gateway Configured" : "RDP/VNC Gateway Off"}
               </span>
               {liveActiveTotal > 0 && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-300">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300">
                   {liveActiveTotal} active
                 </span>
               )}
             </div>
           </div>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-nx-muted">
             Secure SSH sessions, SFTP transfers, loopback port forwarding, Windows RDP, and VNC via Guacamole.
           </p>
         </div>
@@ -251,16 +251,16 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
               <Plus size={14} /> New Connection <ChevronDown size={13} />
             </button>
             {newMenuOpen && (
-              <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-[#0c1526] border border-slate-700/80 shadow-xl py-1 z-30 text-xs">
+              <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-nx-surface border border-nx shadow-xl py-1 z-30 text-xs">
                 <button
                   onClick={() => {
                     setNewMenuOpen(false);
                     setSection("ssh");
                     setSshCreateSeq((n) => n + 1);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-nx-secondary hover:bg-nx-chip"
                 >
-                  <Server size={14} className="text-blue-400" /> SSH Connection
+                  <Server size={14} className="text-blue-700 dark:text-blue-400" /> SSH Connection
                 </button>
                 <button
                   onClick={() => {
@@ -268,9 +268,9 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                     setSection("tunnels");
                     setTunnelCreateSeq((n) => n + 1);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-nx-secondary hover:bg-nx-chip"
                 >
-                  <ArrowLeftRight size={14} className="text-emerald-400" /> SSH Tunnel
+                  <ArrowLeftRight size={14} className="text-emerald-700 dark:text-emerald-400" /> SSH Tunnel
                 </button>
                 <button
                   onClick={() => {
@@ -278,9 +278,9 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                     setSection("rdp");
                     setRdpCreateSeq((n) => n + 1);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-nx-secondary hover:bg-nx-chip"
                 >
-                  <Monitor size={14} className="text-sky-400" /> Windows RDP Profile
+                  <Monitor size={14} className="text-sky-700 dark:text-sky-400" /> Windows RDP Profile
                 </button>
                 <button
                   onClick={() => {
@@ -288,9 +288,9 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                     setSection("vnc");
                     setVncCreateSeq((n) => n + 1);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-slate-200 hover:bg-slate-800/70"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-nx-secondary hover:bg-nx-chip"
                 >
-                  <MonitorPlay size={14} className="text-indigo-400" /> VNC Desktop Profile
+                  <MonitorPlay size={14} className="text-indigo-700 dark:text-indigo-400" /> VNC Desktop Profile
                 </button>
               </div>
             )}
@@ -298,7 +298,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
           <button
             onClick={loadAll}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0c1526] hover:bg-slate-800 text-slate-200 text-xs font-medium border border-slate-800 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-nx-surface hover:bg-nx-chip text-nx-secondary text-xs font-medium border border-nx transition-colors"
           >
             <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} /> Refresh
           </button>
@@ -320,15 +320,15 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
               className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
                 active
                   ? "glass-pill-active text-white"
-                  : "text-slate-300 hover:text-white hover:bg-white/[0.06] border border-transparent"
+                  : "text-nx-secondary hover:text-nx-text hover:bg-nx-chip border border-transparent"
               }`}
             >
-              <Icon size={15} className={active ? "text-white" : "text-slate-400"} />
+              <Icon size={15} className={active ? "text-nx-text" : "text-nx-muted"} />
               <span>{tab.label}</span>
               {tab.badge !== undefined && (
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none ${
-                    active ? "bg-white/20 text-white" : "bg-white/[0.08] text-slate-300"
+                    active ? "bg-white/20 text-nx-text" : "bg-nx-chip text-nx-secondary"
                   }`}
                 >
                   {tab.badge}
@@ -340,7 +340,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
       </nav>
 
       {loadError && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-sm">
           {loadError}
         </div>
       )}
@@ -415,32 +415,32 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
 
         {(section === "favorites" || section === "recent") && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Server size={15} className="text-blue-400" />
+            <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
+              <div className="px-4 py-3 border-b border-nx flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-nx-text flex items-center gap-2">
+                  <Server size={15} className="text-blue-700 dark:text-blue-400" />
                   SSH {section === "favorites" ? "Favourites" : "Recent Connections"}
                 </h2>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-nx-subtle-text">
                   {(section === "favorites" ? favSsh : recentSsh).length}
                 </span>
               </div>
-              <div className="divide-y divide-slate-800/70">
+              <div className="divide-y divide-nx-divider">
                 {(section === "favorites" ? favSsh : recentSsh).length === 0 ? (
-                  <div className="p-8 text-center text-sm text-slate-500">
+                  <div className="p-8 text-center text-sm text-nx-subtle-text">
                     No {section === "favorites" ? "favourite" : "recent"} SSH connections yet.
                   </div>
                 ) : (
                   (section === "favorites" ? favSsh : recentSsh).map((p) => (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-800/25"
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-nx-chip"
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-white truncate">{p.name}</div>
-                        <div className="text-xs text-slate-400 font-mono truncate">
+                        <div className="text-sm font-medium text-nx-text truncate">{p.name}</div>
+                        <div className="text-xs text-nx-muted font-mono truncate">
                           {p.ssh_username}@{p.hostname || p.ip_address}:{p.ssh_port}
-                          <span className="font-sans text-slate-500 ml-2">
+                          <span className="font-sans text-nx-subtle-text ml-2">
                             {formatRelativeTime(p.last_connected_at)}
                           </span>
                         </div>
@@ -449,7 +449,7 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
                         <button
                           disabled={!p.fingerprint_verified}
                           onClick={() => handleOpenSftp({ hostId: p.host_id, profileId: p.id })}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs"
+                          className="px-2.5 py-1.5 rounded-lg bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-nx-secondary text-xs"
                         >
                           SFTP
                         </button>
@@ -477,32 +477,32 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Monitor size={15} className="text-sky-400" />
+            <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
+              <div className="px-4 py-3 border-b border-nx flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-nx-text flex items-center gap-2">
+                  <Monitor size={15} className="text-sky-700 dark:text-sky-400" />
                   Windows RDP {section === "favorites" ? "Favourites" : "Recent Connections"}
                 </h2>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-nx-subtle-text">
                   {(section === "favorites" ? favRdp : recentRdp).length}
                 </span>
               </div>
-              <div className="divide-y divide-slate-800/70">
+              <div className="divide-y divide-nx-divider">
                 {(section === "favorites" ? favRdp : recentRdp).length === 0 ? (
-                  <div className="p-8 text-center text-sm text-slate-500">
+                  <div className="p-8 text-center text-sm text-nx-subtle-text">
                     No {section === "favorites" ? "favourite" : "recent"} Windows RDP connections yet.
                   </div>
                 ) : (
                   (section === "favorites" ? favRdp : recentRdp).map((p) => (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-800/25"
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-nx-chip"
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-white truncate">{p.name}</div>
-                        <div className="text-xs text-slate-400 font-mono truncate">
+                        <div className="text-sm font-medium text-nx-text truncate">{p.name}</div>
+                        <div className="text-xs text-nx-muted font-mono truncate">
                           {p.username}@{p.hostname || p.ip_address}:{p.rdp_port}
-                          <span className="font-sans text-slate-500 ml-2">
+                          <span className="font-sans text-nx-subtle-text ml-2">
                             {formatRelativeTime(p.last_connected_at)}
                           </span>
                         </div>
@@ -519,32 +519,32 @@ export function RemoteAccessPage({ initialSection = "ssh" }: RemoteAccessPagePro
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <MonitorPlay size={15} className="text-indigo-400" />
+            <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
+              <div className="px-4 py-3 border-b border-nx flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-nx-text flex items-center gap-2">
+                  <MonitorPlay size={15} className="text-indigo-700 dark:text-indigo-400" />
                   VNC {section === "favorites" ? "Favourites" : "Recent Connections"}
                 </h2>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-nx-subtle-text">
                   {(section === "favorites" ? favVnc : recentVnc).length}
                 </span>
               </div>
-              <div className="divide-y divide-slate-800/70">
+              <div className="divide-y divide-nx-divider">
                 {(section === "favorites" ? favVnc : recentVnc).length === 0 ? (
-                  <div className="p-8 text-center text-sm text-slate-500">
+                  <div className="p-8 text-center text-sm text-nx-subtle-text">
                     No {section === "favorites" ? "favourite" : "recent"} VNC connections yet.
                   </div>
                 ) : (
                   (section === "favorites" ? favVnc : recentVnc).map((p) => (
                     <div
                       key={p.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-800/25"
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-nx-chip"
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-white truncate">{p.name}</div>
-                        <div className="text-xs text-slate-400 font-mono truncate">
+                        <div className="text-sm font-medium text-nx-text truncate">{p.name}</div>
+                        <div className="text-xs text-nx-muted font-mono truncate">
                           {p.ip_address}:{p.effective_port}
-                          <span className="font-sans text-slate-500 ml-2">
+                          <span className="font-sans text-nx-subtle-text ml-2">
                             {formatRelativeTime(p.last_connected_at)}
                           </span>
                         </div>

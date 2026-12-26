@@ -623,6 +623,28 @@ def evaluate_due_schedules(
             else user
         ) or user
 
+        original_next_run = sched.next_run_at
+        if sched.schedule_type == "once":
+            claim_values = {"enabled": False, "last_run_at": now}
+        else:
+            next_run = compute_next_run_utc(
+                sched.schedule_type, sched.schedule_expression, sched.timezone, now
+            )
+            claim_values = {"next_run_at": next_run, "last_run_at": now}
+
+        # Atomically claim this schedule occurrence to prevent duplicate concurrent dispatch.
+        claimed = (
+            db.query(Schedule)
+            .filter(
+                Schedule.id == sched.id,
+                Schedule.enabled.is_(True),
+                Schedule.next_run_at == original_next_run,
+            )
+            .update(claim_values, synchronize_session=False)
+        )
+        if claimed == 0:
+            continue
+
         job = Job(
             job_name=f"Scheduled: {sched.name}",
             playbook_id=sched.playbook_id,
@@ -636,14 +658,6 @@ def evaluate_due_schedules(
         )
         db.add(job)
         db.flush()
-
-        sched.last_run_at = now
-        if sched.schedule_type == "once":
-            sched.enabled = False
-        else:
-            sched.next_run_at = compute_next_run_utc(
-                sched.schedule_type, sched.schedule_expression, sched.timezone, now
-            )
 
         triggered.append({"schedule_id": sched.id, "job_id": job.id})
         pending_dispatches.append((job, pb, hosts, owner, extra_vars_dict))
@@ -721,11 +735,17 @@ def list_notifications(
 def mark_notification_read(
     notif_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_viewer),
+    current_user: User = Depends(require_viewer),
 ):
     notif = db.query(Notification).filter(Notification.id == notif_id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification not found")
+    if (
+        current_user.role != "administrator"
+        and notif.user_id is not None
+        and notif.user_id != current_user.id
+    ):
+        raise HTTPException(status_code=403, detail="Not authorized to modify this notification")
     notif.is_read = True
     db.commit()
     db.refresh(notif)

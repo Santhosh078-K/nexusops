@@ -517,11 +517,11 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
   return (
     <div className="space-y-4">
       {/* Target selector bar */}
-      <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-xl bg-[#0c1526] border border-slate-800/80 text-xs">
+      <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-xl bg-nx-surface border border-nx text-xs">
         <select
           value={targetValue}
           onChange={(e) => setTargetValue(e.target.value)}
-          className="flex-1 min-w-[240px] px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+          className="flex-1 min-w-[240px] px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
         >
           <option value="">Select saved SSH profile or verified host...</option>
           {profiles.filter((p) => p.fingerprint_verified).length > 0 && (
@@ -552,7 +552,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
               value={sshUser}
               onChange={(e) => setSshUser(e.target.value)}
               placeholder="user"
-              className="w-28 px-2.5 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+              className="w-28 px-2.5 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
             />
             <input
               type="number"
@@ -560,7 +560,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
               max={65535}
               value={sshPort}
               onChange={(e) => setSshPort(Number(e.target.value))}
-              className="w-20 px-2.5 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+              className="w-20 px-2.5 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
             />
           </>
         )}
@@ -594,14 +594,14 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
       {/* Desktop-style Dual Pane */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left Pane: Local Files */}
-        <div className="lg:col-span-4 rounded-xl bg-[#0c1526] border border-slate-800/80 flex flex-col overflow-hidden text-xs">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-[#08101f]">
-            <span className="inline-flex items-center gap-2 text-sm font-semibold text-white">
-              <HardDrive size={15} className="text-blue-400" /> Local Files
+        <div className="lg:col-span-4 rounded-xl bg-nx-surface border border-nx flex flex-col overflow-hidden text-xs">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-nx bg-nx-subtle">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-nx-text">
+              <HardDrive size={15} className="text-blue-700 dark:text-blue-400" /> Local Files
             </span>
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              className="px-2.5 py-1 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary border border-nx"
             >
               Choose Files
             </button>
@@ -636,34 +636,34 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
               className={`rounded-xl border-2 border-dashed p-5 text-center transition-colors ${
                 dragZone === "local"
                   ? "border-blue-400 bg-blue-500/10 text-blue-200"
-                  : "border-slate-700 bg-[#08101f] text-slate-400"
+                  : "border-nx bg-nx-subtle text-nx-muted"
               }`}
             >
-              <Upload size={22} className="mx-auto mb-1.5 text-slate-500" />
-              <p className="font-medium text-slate-200">Drop files here to stage</p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Destination: <span className="font-mono text-slate-300">{currentPath}</span>
+              <Upload size={22} className="mx-auto mb-1.5 text-nx-subtle-text" />
+              <p className="font-medium text-nx-secondary">Drop files here to stage</p>
+              <p className="text-[11px] text-nx-subtle-text mt-1">
+                Destination: <span className="font-mono text-nx-secondary">{currentPath}</span>
               </p>
             </div>
 
             <div className="flex-1 min-h-[200px] max-h-[300px] overflow-y-auto space-y-1.5">
               {localFiles.length === 0 ? (
-                <div className="py-8 text-center text-slate-500">
+                <div className="py-8 text-center text-nx-subtle-text">
                   Select or drop files to upload. (Browsers restrict silent local folder listing.)
                 </div>
               ) : (
                 localFiles.map((f, idx) => (
                   <div
                     key={`${f.name}-${idx}`}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#08101f] border border-slate-800"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-nx-subtle border border-nx"
                   >
                     <div className="min-w-0">
-                      <div className="text-slate-100 truncate font-medium">{f.name}</div>
-                      <div className="text-[11px] text-slate-500">{formatBytes(f.size)}</div>
+                      <div className="text-nx-text truncate font-medium">{f.name}</div>
+                      <div className="text-[11px] text-nx-subtle-text">{formatBytes(f.size)}</div>
                     </div>
                     <button
                       onClick={() => setLocalFiles((prev) => prev.filter((_, i) => i !== idx))}
-                      className="text-slate-500 hover:text-rose-400 shrink-0"
+                      className="text-nx-subtle-text hover:text-rose-400 shrink-0"
                     >
                       <X size={14} />
                     </button>
@@ -696,16 +696,16 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
               Array.from(e.dataTransfer.files).forEach((f) => uploadSingleFile(f, currentPath));
             }
           }}
-          className={`lg:col-span-8 rounded-xl bg-[#0c1526] border flex flex-col overflow-hidden text-xs transition-colors ${
-            dragZone === "remote" ? "border-blue-400" : "border-slate-800/80"
+          className={`lg:col-span-8 rounded-xl bg-nx-surface border flex flex-col overflow-hidden text-xs transition-colors ${
+            dragZone === "remote" ? "border-blue-400" : "border-nx"
           }`}
         >
-          <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-800 bg-[#08101f]">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-nx bg-nx-subtle">
             <button
               onClick={goUp}
               disabled={!targetValue || currentPath === "/"}
               title="Up one directory"
-              className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700"
+              className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-nx-secondary border border-nx"
             >
               <ArrowUp size={14} />
             </button>
@@ -722,24 +722,24 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                   autoFocus
                   value={pathInput}
                   onChange={(e) => setPathInput(e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 rounded-md bg-[#0c1526] border border-blue-500 text-white font-mono"
+                  className="flex-1 px-2.5 py-1.5 rounded-md bg-nx-surface border border-blue-500 text-nx-text font-mono"
                 />
                 <button type="submit" className="px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium">
                   Go
                 </button>
-                <button type="button" onClick={() => setEditingPath(false)} className="px-2 py-1 rounded-md bg-slate-800 text-slate-300">
+                <button type="button" onClick={() => setEditingPath(false)} className="px-2 py-1 rounded-md bg-nx-chip text-nx-secondary">
                   Cancel
                 </button>
               </form>
             ) : (
-              <div className="flex-1 flex items-center gap-0.5 overflow-x-auto min-w-[180px] px-2 py-1 rounded-md bg-[#0c1526] border border-slate-800">
+              <div className="flex-1 flex items-center gap-0.5 overflow-x-auto min-w-[180px] px-2 py-1 rounded-md bg-nx-surface border border-nx">
                 {breadcrumbs.map((crumb, idx) => (
                   <React.Fragment key={crumb.path}>
                     {idx > 1 && <ChevronRight size={13} className="text-slate-600 shrink-0" />}
                     <button
                       disabled={!targetValue}
                       onClick={() => browse(crumb.path)}
-                      className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-slate-200 font-mono whitespace-nowrap"
+                      className="px-1.5 py-0.5 rounded hover:bg-nx-chip text-nx-secondary font-mono whitespace-nowrap"
                     >
                       {crumb.label}
                     </button>
@@ -751,7 +751,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                     setEditingPath(true);
                   }}
                   title="Edit path directly"
-                  className="ml-auto px-1.5 py-0.5 text-[11px] text-slate-500 hover:text-slate-200 shrink-0"
+                  className="ml-auto px-1.5 py-0.5 text-[11px] text-nx-subtle-text hover:text-nx-secondary shrink-0"
                 >
                   Edit
                 </button>
@@ -764,7 +764,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                 setMkdirOpen(true);
               }}
               disabled={!targetValue}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-nx-chip hover:bg-nx-hover disabled:opacity-40 text-nx-secondary border border-nx"
             >
               <FolderPlus size={14} /> New Folder
             </button>
@@ -772,7 +772,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
 
           <div className="flex-1 overflow-x-auto max-h-[420px]">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800 text-[11px] uppercase sticky top-0">
+              <thead className="bg-nx-subtle text-nx-muted border-b border-nx text-[11px] uppercase sticky top-0">
                 <tr>
                   <th className="py-2.5 px-4 font-medium">Name</th>
                   <th className="py-2.5 px-4 font-medium">Size</th>
@@ -781,10 +781,10 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                   <th className="py-2.5 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-nx-divider">
                 {entries.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-14 text-center text-sm text-slate-500">
+                    <td colSpan={5} className="py-14 text-center text-sm text-nx-subtle-text">
                       {loading
                         ? "Reading remote directory..."
                         : targetValue
@@ -794,27 +794,27 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                   </tr>
                 ) : (
                   entries.map((entry) => (
-                    <tr key={entry.full_path} className="hover:bg-slate-800/30">
+                    <tr key={entry.full_path} className="hover:bg-nx-chip">
                       <td className="py-2.5 px-4">
                         <button
                           onClick={() => (entry.is_dir ? browse(entry.full_path) : undefined)}
                           className={`inline-flex items-center gap-2 ${
-                            entry.is_dir ? "text-blue-300 hover:underline font-medium" : "text-slate-100"
+                            entry.is_dir ? "text-blue-300 hover:underline font-medium" : "text-nx-text"
                           }`}
                         >
                           {entry.is_dir ? (
-                            <Folder size={15} className="text-amber-400 shrink-0" />
+                            <Folder size={15} className="text-amber-700 dark:text-amber-400 shrink-0" />
                           ) : (
-                            <File size={14} className="text-slate-400 shrink-0" />
+                            <File size={14} className="text-nx-muted shrink-0" />
                           )}
                           <span>{entry.filename}</span>
                         </button>
                       </td>
-                      <td className="py-2.5 px-4 text-slate-400">
+                      <td className="py-2.5 px-4 text-nx-muted">
                         {entry.is_dir ? "—" : formatBytes(entry.size)}
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-slate-300">{entry.permissions}</td>
-                      <td className="py-2.5 px-4 text-slate-400">
+                      <td className="py-2.5 px-4 font-mono text-nx-secondary">{entry.permissions}</td>
+                      <td className="py-2.5 px-4 text-nx-muted">
                         {formatRelativeTime(entry.mtime)}
                       </td>
                       <td className="py-2.5 px-4">
@@ -823,7 +823,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                             <button
                               onClick={() => handleDownload(entry)}
                               title="Download"
-                              className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-blue-300"
+                              className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover text-blue-700 dark:text-blue-300"
                             >
                               <Download size={13} />
                             </button>
@@ -834,7 +834,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                               setRenameNewName(entry.filename);
                             }}
                             title="Rename"
-                            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
+                            className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary"
                           >
                             <Pencil size={13} />
                           </button>
@@ -844,14 +844,14 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                               setChmodMode(entry.permissions || "644");
                             }}
                             title="Permissions (chmod)"
-                            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-amber-300"
+                            className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover text-amber-700 dark:text-amber-300"
                           >
                             <Shield size={13} />
                           </button>
                           <button
                             onClick={() => setDeleteTarget(entry)}
                             title="Delete"
-                            className="p-1.5 rounded-md bg-slate-800 hover:bg-rose-500/20 text-rose-400"
+                            className="p-1.5 rounded-md bg-nx-chip hover:bg-rose-500/20 text-rose-700 dark:text-rose-400"
                           >
                             <Trash2 size={13} />
                           </button>
@@ -868,14 +868,14 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
 
       {/* Transfer Queue (Uploads & Streaming Downloads) */}
       {queue.length > 0 && (
-        <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 p-4 space-y-2.5 text-xs">
+        <div className="rounded-xl bg-nx-surface border border-nx p-4 space-y-2.5 text-xs">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
+            <h3 className="text-xs font-semibold text-nx-text uppercase tracking-wider">
               Transfer Queue ({queue.length})
             </h3>
             <button
               onClick={() => setQueue((prev) => prev.filter((q) => q.status === "transferring"))}
-              className="text-slate-400 hover:text-white"
+              className="text-nx-muted hover:text-nx-text"
             >
               Clear finished
             </button>
@@ -884,17 +884,17 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
             {queue.map((q) => (
               <div
                 key={q.id}
-                className="p-3 rounded-lg bg-[#08101f] border border-slate-800 flex flex-wrap items-center gap-3"
+                className="p-3 rounded-lg bg-nx-subtle border border-nx flex flex-wrap items-center gap-3"
               >
                 <div className="flex-1 min-w-[220px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-200 font-mono truncate">
-                      <span className="uppercase text-[10px] font-sans px-1.5 py-0.5 rounded bg-slate-800 text-blue-300 mr-2">
+                    <span className="text-nx-secondary font-mono truncate">
+                      <span className="uppercase text-[10px] font-sans px-1.5 py-0.5 rounded bg-nx-chip text-blue-700 dark:text-blue-300 mr-2">
                         {q.direction}
                       </span>
                       {q.remotePath}
                     </span>
-                    <span className="text-slate-400 shrink-0">
+                    <span className="text-nx-muted shrink-0">
                       {q.status === "transferring"
                         ? `${q.progress}% (${formatBytes(q.bytesDone)}${
                             q.bytesTotal > 0 ? ` / ${formatBytes(q.bytesTotal)}` : ""
@@ -902,7 +902,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                         : q.status}
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-slate-800 mt-1.5 overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-nx-chip mt-1.5 overflow-hidden">
                     <div
                       className={`h-full transition-all ${
                         q.status === "completed"
@@ -914,7 +914,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                       style={{ width: `${q.progress}%` }}
                     />
                   </div>
-                  {q.error && <div className="text-[11px] text-rose-400 mt-1">{q.error}</div>}
+                  {q.error && <div className="text-[11px] text-rose-700 dark:text-rose-400 mt-1">{q.error}</div>}
                 </div>
                 {q.status === "transferring" ? (
                   <button
@@ -922,7 +922,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                       q.xhr?.abort();
                       q.abortController?.abort();
                     }}
-                    className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-rose-600/30 text-rose-300"
+                    className="px-2.5 py-1 rounded-md bg-nx-chip hover:bg-rose-600/30 text-rose-700 dark:text-rose-300"
                   >
                     Cancel
                   </button>
@@ -948,7 +948,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                         );
                       }
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-600/25 text-blue-300"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-600/25 text-blue-700 dark:text-blue-300"
                   >
                     <RotateCcw size={12} /> Retry
                   </button>
@@ -960,17 +960,17 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
       )}
 
       {/* Server Transfer History */}
-      <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden text-xs">
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800">
+      <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden text-xs">
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-nx">
           <button
             onClick={() => setShowHistory((v) => !v)}
-            className="text-xs font-semibold text-white uppercase tracking-wider"
+            className="text-xs font-semibold text-nx-text uppercase tracking-wider"
           >
             Transfer History ({history.length})
           </button>
           <button
             onClick={loadHistory}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 text-slate-300"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-nx-chip text-nx-secondary"
           >
             <RefreshCw size={12} /> Refresh
           </button>
@@ -978,7 +978,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
         {showHistory && (
           <div className="overflow-x-auto max-h-56">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800">
+              <thead className="bg-nx-subtle text-nx-muted border-b border-nx">
                 <tr>
                   <th className="py-2 px-4">Host</th>
                   <th className="py-2 px-4">Operation</th>
@@ -988,22 +988,22 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                   <th className="py-2 px-4">When</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-nx-divider">
                 {history.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-slate-500">
+                    <td colSpan={6} className="py-6 text-center text-nx-subtle-text">
                       No SFTP operations recorded yet.
                     </td>
                   </tr>
                 ) : (
                   history.map((h) => (
                     <tr key={h.id}>
-                      <td className="py-2 px-4 text-slate-200">{h.hostname || `host#${h.host_id}`}</td>
-                      <td className="py-2 px-4 uppercase text-[11px] text-blue-300">{h.operation}</td>
-                      <td className="py-2 px-4 font-mono text-slate-400 max-w-sm truncate" title={h.error_message || h.remote_path}>
+                      <td className="py-2 px-4 text-nx-secondary">{h.hostname || `host#${h.host_id}`}</td>
+                      <td className="py-2 px-4 uppercase text-[11px] text-blue-700 dark:text-blue-300">{h.operation}</td>
+                      <td className="py-2 px-4 font-mono text-nx-muted max-w-sm truncate" title={h.error_message || h.remote_path}>
                         {h.remote_path}
                       </td>
-                      <td className="py-2 px-4 text-slate-400">
+                      <td className="py-2 px-4 text-nx-muted">
                         {h.size_bytes > 0 ? formatBytes(h.size_bytes) : "—"}
                       </td>
                       <td className="py-2 px-4">
@@ -1011,7 +1011,7 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
                           {h.status}
                         </span>
                       </td>
-                      <td className="py-2 px-4 text-slate-500">{formatRelativeTime(h.created_at)}</td>
+                      <td className="py-2 px-4 text-nx-subtle-text">{formatRelativeTime(h.created_at)}</td>
                     </tr>
                   ))
                 )}
@@ -1024,18 +1024,18 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
       {/* Modals */}
       {mkdirOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={handleMkdir} className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
-            <h3 className="text-base font-bold text-white">Create Remote Folder</h3>
+          <form onSubmit={handleMkdir} className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-3 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Create Remote Folder</h3>
             <input
               required
               autoFocus
               value={mkdirName}
               onChange={(e) => setMkdirName(e.target.value)}
               placeholder="Folder name"
-              className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+              className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setMkdirOpen(false)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+              <button type="button" onClick={() => setMkdirOpen(false)} className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary">Cancel</button>
               <button type="submit" className="px-3.5 py-2 rounded-lg bg-blue-600 text-white font-semibold">Create</button>
             </div>
           </form>
@@ -1044,17 +1044,17 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
 
       {renameTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={handleRename} className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
-            <h3 className="text-base font-bold text-white">Rename Item</h3>
+          <form onSubmit={handleRename} className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-3 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Rename Item</h3>
             <input
               required
               autoFocus
               value={renameNewName}
               onChange={(e) => setRenameNewName(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white"
+              className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRenameTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+              <button type="button" onClick={() => setRenameTarget(null)} className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary">Cancel</button>
               <button type="submit" className="px-3.5 py-2 rounded-lg bg-blue-600 text-white font-semibold">Rename</button>
             </div>
           </form>
@@ -1063,19 +1063,19 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
 
       {chmodTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <form onSubmit={handleChmod} className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-3 text-xs">
-            <h3 className="text-base font-bold text-white">Change Permissions</h3>
-            <div className="font-mono text-slate-400 break-all">{chmodTarget.full_path}</div>
+          <form onSubmit={handleChmod} className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-3 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Change Permissions</h3>
+            <div className="font-mono text-nx-muted break-all">{chmodTarget.full_path}</div>
             <input
               required
               autoFocus
               value={chmodMode}
               onChange={(e) => setChmodMode(e.target.value)}
               placeholder="644"
-              className="w-full px-3 py-2 rounded-lg bg-[#08101f] border border-slate-700 text-white font-mono"
+              className="w-full px-3 py-2 rounded-lg bg-nx-subtle border border-nx text-nx-text font-mono"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setChmodTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+              <button type="button" onClick={() => setChmodTarget(null)} className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary">Cancel</button>
               <button type="submit" className="px-3.5 py-2 rounded-lg bg-blue-600 text-white font-semibold">Apply</button>
             </div>
           </form>
@@ -1084,14 +1084,14 @@ export function SftpTab({ hosts, profiles, initialTarget, onConsumeTarget }: Sft
 
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#0c1526] border border-slate-700 rounded-2xl p-5 space-y-4 text-xs">
-            <h3 className="text-base font-bold text-white">Delete Remote Item</h3>
-            <p className="text-slate-400 break-all">
-              Permanently delete <span className="font-mono text-white">{deleteTarget.full_path}</span>
+          <div className="w-full max-w-sm bg-nx-surface border border-nx rounded-2xl p-5 space-y-4 text-xs">
+            <h3 className="text-base font-bold text-nx-text">Delete Remote Item</h3>
+            <p className="text-nx-muted break-all">
+              Permanently delete <span className="font-mono text-nx-text">{deleteTarget.full_path}</span>
               {deleteTarget.is_dir ? " (empty directory only)" : ""}?
             </p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+              <button onClick={() => setDeleteTarget(null)} className="px-3.5 py-2 rounded-lg bg-nx-chip text-nx-secondary">Cancel</button>
               <button onClick={handleDelete} className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-semibold">Delete</button>
             </div>
           </div>

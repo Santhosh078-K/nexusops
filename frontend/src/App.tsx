@@ -15,6 +15,7 @@ import { SettingsPage } from "./settings/SettingsPage";
 import { MonitoringPage } from "./monitoring/MonitoringPage";
 import { OnboardingPage } from "./onboarding/OnboardingPage";
 import { AiAssistantPage } from "./ai/AiAssistantPage";
+import { AiCommandCenterPage } from "./ai/AiCommandCenterPage";
 import { RemoteAccessPage } from "./remote/RemoteAccessPage";
 import { PublicLayout } from "./public/components/PublicLayout";
 import { HomePage } from "./public/pages/HomePage";
@@ -93,7 +94,7 @@ export function App() {
 
   if (checkingAuth && (isAppRoute || pathname === "/login")) {
     return (
-      <div className="min-h-screen bg-[#060b16] flex items-center justify-center text-slate-400 text-sm">
+      <div className="nexus-app-canvas min-h-screen flex items-center justify-center text-nx-muted text-sm">
         Initializing NEXUSOPS...
       </div>
     );
@@ -192,16 +193,19 @@ export function App() {
         {activeSection === "monitoring" && <MonitoringPage user={user} />}
         {activeSection === "onboarding" && <OnboardingPage initialOs={onboardingOs} />}
         {activeSection === "ai" && <AiAssistantPage initialPrompt={aiInitialPrompt} />}
+        {activeSection === "ai_center" && (
+          <AiCommandCenterPage user={user} initialPrompt={aiInitialPrompt} />
+        )}
         {(activeSection === "remote" || activeSection === "terminal") && (
           <RemoteAccessPage initialSection="ssh" />
         )}
         {activeSection === "rdp" && <RemoteAccessPage initialSection="rdp" />}
-        {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && activeSection !== "users" && activeSection !== "audit" && activeSection !== "settings" && activeSection !== "monitoring" && activeSection !== "onboarding" && activeSection !== "ai" && activeSection !== "remote" && activeSection !== "terminal" && activeSection !== "rdp" && (
+        {activeSection !== "dashboard" && activeSection !== "inventory" && activeSection !== "playbooks" && activeSection !== "studio" && activeSection !== "recommendations" && activeSection !== "deployments" && activeSection !== "reports" && activeSection !== "jobs" && activeSection !== "schedules" && activeSection !== "users" && activeSection !== "audit" && activeSection !== "settings" && activeSection !== "monitoring" && activeSection !== "onboarding" && activeSection !== "ai" && activeSection !== "ai_center" && activeSection !== "remote" && activeSection !== "terminal" && activeSection !== "rdp" && (
           <div className="glass-panel p-8 rounded-2xl text-center">
-            <h3 className="text-lg font-semibold text-white capitalize mb-2">
+            <h3 className="text-lg font-semibold text-nx-text capitalize mb-2">
               {activeSection} Module
             </h3>
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-nx-muted">
               This module is scheduled for the upcoming implementation phase.
             </p>
           </div>

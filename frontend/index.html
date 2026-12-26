@@ -14,6 +14,19 @@
       content="Self-hosted IT infrastructure automation platform with Ansible, remote access (SSH/SFTP/VNC/RDP), software deployment, scheduling, and monitoring."
     />
     <meta property="og:type" content="website" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("nexusops_theme");
+          var theme = saved === "light" || saved === "dark" ? saved : "dark";
+          var root = document.documentElement;
+          root.classList.remove("light", "dark");
+          root.classList.add(theme);
+          root.setAttribute("data-theme", theme);
+          root.style.colorScheme = theme;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="antialiased">
     <div id="root"></div>

@@ -79,6 +79,7 @@ def discover_playbooks(db: Session) -> List[Playbook]:
     """Discover .yml/.yaml playbooks under ANSIBLE_PLAYBOOK_ROOT and sync metadata."""
     root = get_playbook_root()
     existing_by_path = {p.file_path: p for p in db.query(Playbook).all()}
+    existing_names = {p.name for p in existing_by_path.values()}
     created = 0
 
     for dirpath, _, filenames in os.walk(root):
@@ -98,8 +99,17 @@ def discover_playbooks(db: Session) -> List[Playbook]:
                 parts = Path(rel_str).parts
                 category = parts[0] if len(parts) > 1 else "general"
                 os_compat = "windows" if "win" in category.lower() or "win" in fname.lower() else "linux"
+                base_name = Path(fname).stem
+                candidate_name = base_name
+                if candidate_name in existing_names:
+                    prefix = "_".join(parts[:-1]) if len(parts) > 1 else category
+                    candidate_name = f"{prefix}_{base_name}"
+                suffix_idx = 2
+                while candidate_name in existing_names:
+                    candidate_name = f"{base_name}_{suffix_idx}"
+                    suffix_idx += 1
                 pb = Playbook(
-                    name=Path(fname).stem,
+                    name=candidate_name,
                     description=f"Discovered playbook ({rel_str})",
                     file_path=rel_str,
                     category=category,
@@ -109,6 +119,7 @@ def discover_playbooks(db: Session) -> List[Playbook]:
                 )
                 db.add(pb)
                 existing_by_path[rel_str] = pb
+                existing_names.add(candidate_name)
                 created += 1
 
     if created:
@@ -405,16 +416,31 @@ def execute_playbook(
             info["status"] in {"failed", "unreachable"} for info in per_host.values()
         )
         if cancel_event and cancel_event.is_set():
+            final_status = "cancelled"
             job.status = "cancelled"
             job.cancel_requested = True
             job.completed_at = completed_at
-        elif job.status != "cancelled":
-            job.status = "completed" if (runner.rc == 0 and not any_host_failed) else "failed"
-            job.completed_at = completed_at
+        else:
+            desired_status = "completed" if (runner.rc == 0 and not any_host_failed) else "failed"
+            # Atomically update only if not concurrently cancelled on another worker.
+            updated = (
+                db.query(Job)
+                .filter(Job.id == job.id, Job.status != "cancelled")
+                .update(
+                    {
+                        "status": desired_status,
+                        "completed_at": completed_at,
+                        "execution_duration": job.execution_duration,
+                    },
+                    synchronize_session=False,
+                )
+            )
+            db.refresh(job)
+            final_status = desired_status if updated == 1 else "cancelled"
 
         for h in hosts:
             h_info = per_host[h.hostname]
-            res_status = "cancelled" if job.status == "cancelled" else h_info["status"]
+            res_status = "cancelled" if final_status == "cancelled" else h_info["status"]
             err_msg = h_info["error_message"]
             if not err_msg and res_status in {"failed", "unreachable"} and stderr_text:
                 err_msg = stderr_text[:2000]

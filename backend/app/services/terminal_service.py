@@ -194,6 +194,8 @@ def stop_active_tunnel(tunnel_id: str) -> Optional[dict]:
 
 async def stop_active_tunnel_async(tunnel_id: str) -> Optional[dict]:
     """Stop an active SSH tunnel and cleanly await async listener shutdown."""
+    import logging
+
     info = _ACTIVE_TUNNELS.pop(tunnel_id, None)
     if not info:
         return None
@@ -204,8 +206,13 @@ async def stop_active_tunnel_async(tunnel_id: str) -> Optional[dict]:
                 res = resource.close()
                 if inspect.isawaitable(res):
                     await res
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger("nexusops.terminal").warning(
+                    "Failed closing SSH tunnel %s resource '%s': %s",
+                    tunnel_id,
+                    resource_key,
+                    type(exc).__name__,
+                )
     return info
 
 

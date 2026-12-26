@@ -25,7 +25,7 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
               Open Source • Self-Hosted • Modern
             </div>
 
-            <h1 className="text-4xl sm:text-5xl xl:text-[54px] font-extrabold tracking-tight text-white leading-[1.08]">
+            <h1 className="text-4xl sm:text-5xl xl:text-[54px] font-extrabold tracking-tight text-nx-text leading-[1.08]">
               One Platform.
               <br />
               Complete Infrastructure
@@ -35,7 +35,7 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
               </span>
             </h1>
 
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+            <p className="text-sm sm:text-base text-nx-secondary leading-relaxed max-w-xl">
               Automate, monitor and manage your entire IT infrastructure from one intelligent
               platform. NexusOps brings infrastructure automation, remote access and centralized
               operations together.
@@ -54,7 +54,7 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
               <button
                 type="button"
                 onClick={() => onNavigate(getStartedTarget)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold text-white bg-slate-900/70 hover:bg-slate-800 border border-slate-700 hover:border-blue-400/50 transition-all"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold text-nx-text bg-nx-subtle hover:bg-nx-chip border border-nx hover:border-blue-400/50 transition-all"
               >
                 <Play size={14} />
                 Get Started
@@ -64,7 +64,7 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
                 href={GITHUB_REPO_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold text-slate-200 hover:text-white bg-slate-900/50 hover:bg-slate-800/80 border border-slate-700/80 transition-all"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold text-nx-secondary hover:text-nx-text bg-nx-subtle hover:bg-nx-chip border border-nx transition-all"
               >
                 <GitHubIcon size={15} />
                 View on GitHub
@@ -83,7 +83,7 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
       <section id="features" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
         <div className="flex items-center justify-center gap-4 mb-10">
           <span className="h-px w-12 sm:w-28 bg-gradient-to-r from-transparent to-blue-500/40" />
-          <h2 className="text-xl sm:text-2xl font-bold text-white text-center">
+          <h2 className="text-xl sm:text-2xl font-bold text-nx-text text-center">
             Powerful Features for Modern IT Teams
           </h2>
           <span className="h-px w-12 sm:w-28 bg-gradient-to-l from-transparent to-blue-500/40" />
@@ -95,7 +95,7 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
             return (
               <div
                 key={feat.id}
-                className="group p-5 rounded-2xl bg-[#0a1328]/90 border border-slate-800/90 hover:border-blue-400/45 transition-all duration-200 flex flex-col h-full shadow-lg shadow-slate-950/40 hover:-translate-y-0.5"
+                className="group p-5 rounded-2xl bg-nx-surface border border-nx hover:border-blue-400/45 transition-all duration-200 flex flex-col h-full shadow-lg shadow-slate-950/40 hover:-translate-y-0.5"
               >
                 <div className="flex items-start justify-between gap-3 mb-3.5">
                   <div className={`p-2.5 rounded-xl border ${feat.accent}`}>
@@ -113,10 +113,10 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
                     {feat.status}
                   </span>
                 </div>
-                <h3 className="text-sm font-semibold text-white group-hover:text-sky-300 transition-colors mb-1.5">
+                <h3 className="text-sm font-semibold text-nx-text group-hover:text-sky-300 transition-colors mb-1.5">
                   {feat.title}
                 </h3>
-                <p className="text-xs text-slate-400 leading-relaxed flex-1">
+                <p className="text-xs text-nx-muted leading-relaxed flex-1">
                   {feat.description}
                 </p>
               </div>
@@ -127,12 +127,12 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
 
       {/* D. How NexusOps Works (5 steps) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="rounded-2xl border border-blue-500/20 bg-[#081022]/90 p-6 sm:p-8">
+        <div className="rounded-2xl border border-blue-500/20 bg-nx-subtle p-6 sm:p-8">
           <div className="text-center lg:text-left mb-8">
-            <h2 className="text-2xl font-bold text-white">
-              How <span className="text-sky-400">NexusOps</span> Works?
+            <h2 className="text-2xl font-bold text-nx-text">
+              How <span className="text-sky-700 dark:text-sky-400">NexusOps</span> Works?
             </h2>
-            <p className="text-sm text-slate-400 mt-1">
+            <p className="text-sm text-nx-muted mt-1">
               Get started in five structured steps from host discovery to audited reporting.
             </p>
           </div>
@@ -147,20 +147,20 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
                       <span className="h-6 w-6 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shadow-md shadow-blue-600/30">
                         {item.step}
                       </span>
-                      <div className="p-3 rounded-xl bg-[#0d1730] border border-blue-500/25 text-sky-400">
+                      <div className="p-3 rounded-xl bg-nx-surface border border-blue-500/25 text-sky-700 dark:text-sky-400">
                         <Icon size={20} />
                       </div>
                     </div>
                     {idx < WORKFLOW_STEPS.length - 1 && (
                       <ArrowRight
                         size={16}
-                        className="hidden lg:block absolute -right-4 top-1/2 text-blue-400/70"
+                        className="hidden lg:block absolute -right-4 top-1/2 text-blue-700 dark:text-blue-400/70"
                         aria-hidden="true"
                       />
                     )}
                   </div>
-                  <h3 className="text-xs font-semibold text-white">{item.title}</h3>
-                  <p className="text-[11px] text-slate-400 leading-relaxed max-w-[200px]">
+                  <h3 className="text-xs font-semibold text-nx-text">{item.title}</h3>
+                  <p className="text-[11px] text-nx-muted leading-relaxed max-w-[200px]">
                     {item.description}
                   </p>
                 </div>
@@ -173,10 +173,10 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
       {/* E. Dashboard Showcase */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="text-center space-y-2">
-          <h2 className="text-2xl sm:text-3xl font-bold text-white">
+          <h2 className="text-2xl sm:text-3xl font-bold text-nx-text">
             Explore the Platform Workspace
           </h2>
-          <p className="text-sm text-slate-400 max-w-2xl mx-auto">
+          <p className="text-sm text-nx-muted max-w-2xl mx-auto">
             Preview the core modules that ship inside the authenticated NexusOps console.
           </p>
         </div>
@@ -186,10 +186,10 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
       {/* F. Architecture Section */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="text-center space-y-2">
-          <h2 className="text-2xl sm:text-3xl font-bold text-white">
+          <h2 className="text-2xl sm:text-3xl font-bold text-nx-text">
             Clean, Self-Hosted Architecture
           </h2>
-          <p className="text-sm text-slate-400 max-w-2xl mx-auto">
+          <p className="text-sm text-nx-muted max-w-2xl mx-auto">
             Designed for private LANs and offline environments with explicit protocol separation and
             no required cloud dependencies.
           </p>
@@ -201,11 +201,11 @@ export function HomePage({ isAuthenticated, onNavigate }: HomePageProps) {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-600 to-purple-700 p-8 sm:p-12 flex flex-col md:flex-row items-center justify-between gap-6 border border-blue-400/30 shadow-2xl shadow-blue-950/50">
           <div className="flex items-start gap-4 text-center md:text-left">
-            <div className="hidden sm:flex p-3.5 rounded-2xl bg-white/15 text-white shrink-0">
+            <div className="hidden sm:flex p-3.5 rounded-2xl bg-white/15 text-nx-text shrink-0">
               <Zap size={28} />
             </div>
             <div className="space-y-2">
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-nx-text">
                 Ready to Transform Your Infrastructure?
               </h2>
               <p className="text-sm sm:text-base text-blue-100 max-w-xl">

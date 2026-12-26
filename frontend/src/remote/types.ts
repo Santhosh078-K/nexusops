@@ -29,6 +29,7 @@ export interface SshProfile {
   hostname: string | null;
   ip_address: string | null;
   host_status: string;
+  host_active?: boolean;
   fingerprint_verified: boolean;
   ssh_username: string;
   ssh_port: number;
@@ -144,6 +145,7 @@ export interface RdpProfile {
   ip_address: string | null;
   operating_system: string | null;
   host_status: string;
+  host_active?: boolean;
   rdp_port: number;
   username: string;
   domain: string | null;

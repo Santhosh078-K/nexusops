@@ -519,17 +519,17 @@ export function TerminalSessionsTab({
     <div
       className={
         fullscreen
-          ? "fixed inset-0 z-50 bg-[#060b16] p-3 flex flex-col gap-2"
+          ? "fixed inset-0 z-50 bg-nx-subtle p-3 flex flex-col gap-2"
           : "space-y-3"
       }
     >
       {/* Compact Quick-Connect & Tabs Bar */}
-      <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden flex flex-col">
+      <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden flex flex-col">
         {/* Horizontal Tabs Strip + Quick Connect */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 bg-[#08101f]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-nx bg-nx-subtle">
           <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
             {tabs.length === 0 ? (
-              <span className="text-xs text-slate-500 px-1">No open terminal tabs</span>
+              <span className="text-xs text-nx-subtle-text px-1">No open terminal tabs</span>
             ) : (
               tabs.map((t) => {
                 const isAct = t.id === activeTabId;
@@ -547,8 +547,8 @@ export function TerminalSessionsTab({
                     onClick={() => setActiveTabId(t.id)}
                     className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer shrink-0 transition-colors ${
                       isAct
-                        ? "bg-[#0c1526] text-white border border-slate-700"
-                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent"
+                        ? "bg-nx-surface text-nx-text border border-nx"
+                        : "text-nx-muted hover:text-nx-secondary hover:bg-nx-chip border border-transparent"
                     }`}
                   >
                     <span className={`h-2 w-2 rounded-full ${dotColor}`} />
@@ -559,7 +559,7 @@ export function TerminalSessionsTab({
                         closeTab(t);
                       }}
                       title="Close tab"
-                      className="text-slate-500 hover:text-rose-400"
+                      className="text-nx-subtle-text hover:text-rose-400"
                     >
                       <X size={13} />
                     </button>
@@ -574,7 +574,7 @@ export function TerminalSessionsTab({
               value={quickSource}
               onChange={(e) => setQuickSource(e.target.value)}
               aria-label="Quick connect target"
-              className="px-2.5 py-1.5 rounded-lg bg-[#0c1526] border border-slate-700 text-slate-100 text-xs max-w-[230px]"
+              className="px-2.5 py-1.5 rounded-lg bg-nx-surface border border-nx text-nx-text text-xs max-w-[230px]"
             >
               <option value="">Quick connect...</option>
               {profiles.filter((p) => p.fingerprint_verified).length > 0 && (
@@ -604,7 +604,7 @@ export function TerminalSessionsTab({
                   value={quickUser}
                   onChange={(e) => setQuickUser(e.target.value)}
                   placeholder="user"
-                  className="w-24 px-2 py-1.5 rounded-lg bg-[#0c1526] border border-slate-700 text-white text-xs"
+                  className="w-24 px-2 py-1.5 rounded-lg bg-nx-surface border border-nx text-nx-text text-xs"
                 />
                 <input
                   type="number"
@@ -612,7 +612,7 @@ export function TerminalSessionsTab({
                   max={65535}
                   value={quickPort}
                   onChange={(e) => setQuickPort(Number(e.target.value))}
-                  className="w-16 px-2 py-1.5 rounded-lg bg-[#0c1526] border border-slate-700 text-white text-xs"
+                  className="w-16 px-2 py-1.5 rounded-lg bg-nx-surface border border-nx text-nx-text text-xs"
                 />
               </>
             )}
@@ -631,7 +631,7 @@ export function TerminalSessionsTab({
                 className={`p-1.5 rounded-lg border text-xs ${
                   showHistory
                     ? "bg-blue-600/20 border-blue-500/40 text-blue-300"
-                    : "bg-[#0c1526] border-slate-700 text-slate-300 hover:bg-slate-800"
+                    : "bg-nx-surface border-nx text-nx-secondary hover:bg-nx-chip"
                 }`}
               >
                 <History size={14} />
@@ -642,9 +642,9 @@ export function TerminalSessionsTab({
 
         {/* Active Session Compact Toolbar */}
         {activeTab && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/80 bg-[#0c1526] text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-nx bg-nx-surface text-xs">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="font-mono text-slate-200 truncate">
+              <span className="font-mono text-nx-secondary truncate">
                 {activeTab.sshUsername}@{activeTab.hostname}:{activeTab.sshPort}
               </span>
               <span
@@ -655,7 +655,7 @@ export function TerminalSessionsTab({
                     ? "bg-amber-500/15 text-amber-300"
                     : activeTab.status === "error"
                     ? "bg-rose-500/15 text-rose-300"
-                    : "bg-slate-800 text-slate-400"
+                    : "bg-nx-chip text-nx-muted"
                 }`}
               >
                 {activeTab.status === "connected"
@@ -675,7 +675,7 @@ export function TerminalSessionsTab({
                   )
                 }
                 aria-label="Terminal theme"
-                className="px-2 py-1 rounded-md bg-slate-800 border border-slate-700 text-slate-200 text-xs"
+                className="px-2 py-1 rounded-md bg-nx-chip border border-nx text-nx-secondary text-xs"
               >
                 <option value="dark">Dark</option>
                 <option value="slate">Slate</option>
@@ -690,7 +690,7 @@ export function TerminalSessionsTab({
                   )
                 }
                 title="Decrease font size"
-                className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="px-2 py-1 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary"
               >
                 A-
               </button>
@@ -703,28 +703,28 @@ export function TerminalSessionsTab({
                   )
                 }
                 title="Increase font size"
-                className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="px-2 py-1 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary"
               >
                 A+
               </button>
               <button
                 onClick={() => termApisRef.current[activeTab.id]?.copy()}
                 title="Copy selection (Ctrl+Shift+C)"
-                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary"
               >
                 <ClipboardCopy size={13} />
               </button>
               <button
                 onClick={() => termApisRef.current[activeTab.id]?.paste()}
                 title="Paste (Ctrl+Shift+V)"
-                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary"
               >
                 <ClipboardPaste size={13} />
               </button>
               <button
                 onClick={() => termApisRef.current[activeTab.id]?.clear()}
                 title="Clear screen"
-                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary"
               >
                 <Eraser size={13} />
               </button>
@@ -737,7 +737,7 @@ export function TerminalSessionsTab({
                   )
                 }
                 title="Reconnect"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-blue-300"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-nx-chip hover:bg-nx-hover text-blue-700 dark:text-blue-300"
               >
                 <RotateCcw size={13} />
               </button>
@@ -753,7 +753,7 @@ export function TerminalSessionsTab({
               <button
                 onClick={() => setFullscreen((v) => !v)}
                 title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300"
+                className="p-1.5 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary"
               >
                 {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
               </button>
@@ -762,7 +762,7 @@ export function TerminalSessionsTab({
         )}
 
         {activeTab?.lastError && (
-          <div className="px-3 py-2 bg-rose-500/10 border-b border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+          <div className="px-3 py-2 bg-rose-500/10 border-b border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
             <AlertTriangle size={14} className="shrink-0" />
             <span className="truncate">{activeTab.lastError}</span>
           </div>
@@ -770,15 +770,15 @@ export function TerminalSessionsTab({
 
         {/* Maximum-Area Terminal Viewport */}
         <div
-          className={`bg-[#060b16] p-2 ${
+          className={`bg-nx-subtle p-2 ${
             fullscreen ? "flex-1 min-h-0" : "h-[calc(100vh-290px)] min-h-[460px]"
           }`}
         >
           {tabs.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-slate-500 gap-2 text-sm">
+            <div className="h-full flex flex-col items-center justify-center text-nx-subtle-text gap-2 text-sm">
               <Terminal size={28} className="text-slate-700" />
-              <p className="text-slate-300 font-medium">No active SSH terminal session</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-nx-secondary font-medium">No active SSH terminal session</p>
+              <p className="text-xs text-nx-subtle-text">
                 Use Quick Connect above or click Connect on any profile in SSH Connections.
               </p>
               <p className="text-xs text-slate-600">
@@ -801,26 +801,26 @@ export function TerminalSessionsTab({
 
       {/* Collapsible Session History */}
       {!fullscreen && showHistory && (
-        <div className="rounded-xl bg-[#0c1526] border border-slate-800/80 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800">
-            <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
+        <div className="rounded-xl bg-nx-surface border border-nx overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-2.5 border-b border-nx">
+            <h3 className="text-xs font-semibold text-nx-text uppercase tracking-wider">
               Terminal Session History
             </h3>
             <button
               onClick={loadHistory}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-nx-chip hover:bg-nx-hover text-nx-secondary text-xs"
             >
               <RefreshCw size={12} /> Refresh
             </button>
           </div>
           {historyError && (
-            <div className="px-4 py-2 bg-rose-500/10 border-b border-rose-500/30 text-rose-300 text-xs">
+            <div className="px-4 py-2 bg-rose-500/10 border-b border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">
               {historyError}
             </div>
           )}
           <div className="overflow-x-auto max-h-60">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#08101f] text-slate-400 border-b border-slate-800">
+              <thead className="bg-nx-subtle text-nx-muted border-b border-nx">
                 <tr>
                   <th className="py-2 px-4">Host</th>
                   <th className="py-2 px-4">Account</th>
@@ -830,18 +830,18 @@ export function TerminalSessionsTab({
                   <th className="py-2 px-4 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-nx-divider">
                 {history.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-slate-500">
+                    <td colSpan={6} className="py-6 text-center text-nx-subtle-text">
                       No terminal sessions recorded yet.
                     </td>
                   </tr>
                 ) : (
                   history.map((s) => (
                     <tr key={s.session_uuid}>
-                      <td className="py-2 px-4 text-slate-200">{s.hostname || `host#${s.host_id}`}</td>
-                      <td className="py-2 px-4 font-mono text-slate-400">
+                      <td className="py-2 px-4 text-nx-secondary">{s.hostname || `host#${s.host_id}`}</td>
+                      <td className="py-2 px-4 font-mono text-nx-muted">
                         {s.ssh_username}:{s.ssh_port}
                       </td>
                       <td className="py-2 px-4">
@@ -851,16 +851,16 @@ export function TerminalSessionsTab({
                               ? "bg-emerald-500/15 text-emerald-300"
                               : s.status === "failed"
                               ? "bg-rose-500/15 text-rose-300"
-                              : "bg-slate-800 text-slate-300"
+                              : "bg-nx-chip text-nx-secondary"
                           }`}
                         >
                           {s.status}
                         </span>
                       </td>
-                      <td className="py-2 px-4 font-mono text-slate-400">
+                      <td className="py-2 px-4 font-mono text-nx-muted">
                         {formatDuration(s.duration_seconds)}
                       </td>
-                      <td className="py-2 px-4 text-slate-400">{s.close_reason || "—"}</td>
+                      <td className="py-2 px-4 text-nx-muted">{s.close_reason || "—"}</td>
                       <td className="py-2 px-4 text-right">
                         {(s.status === "active" || s.status === "pending") && (
                           <button

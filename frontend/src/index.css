@@ -1,37 +1,160 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Semantic Theme Tokens — Dark Aurora Glass (Default) & Crisp Light */
 :root,
 html.dark {
-  --nexus-bg: #040816;
-  --nexus-bg-deep: #020612;
-  --nexus-surface: rgba(13, 22, 46, 0.56);
-  --nexus-surface-strong: rgba(11, 19, 41, 0.78);
-  --nexus-surface-hover: rgba(23, 37, 74, 0.68);
-  --nexus-border: rgba(148, 179, 255, 0.14);
-  --nexus-border-strong: rgba(125, 211, 252, 0.28);
-  --nexus-text: #f1f5f9;
-  --nexus-text-muted: #94a3b8;
-  --nexus-text-subtle: #64748b;
-  --nexus-accent-cyan: #22d3ee;
-  --nexus-accent-blue: #3b82f6;
-  --nexus-accent-violet: #8b5cf6;
-  --nexus-shadow: 0 18px 48px -20px rgba(2, 6, 23, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --nexus-glow-blue: 0 0 28px -8px rgba(59, 130, 246, 0.45);
-  --nexus-glow-violet: 0 0 32px -10px rgba(139, 92, 246, 0.45);
+  --nx-bg: #050a18;
+  --nx-bg-deep: #030712;
+  --nx-surface: rgba(13, 22, 44, 0.68);
+  --nx-surface-strong: rgba(11, 18, 38, 0.88);
+  --nx-surface-subtle: rgba(7, 13, 28, 0.6);
+  --nx-surface-hover: rgba(30, 46, 82, 0.68);
+  --nx-surface-input: rgba(6, 12, 28, 0.66);
+  --nx-surface-table-head: rgba(15, 23, 42, 0.58);
+  --nx-surface-chip: rgba(148, 163, 184, 0.12);
+  --nx-overlay-bg: rgba(2, 6, 23, 0.66);
+  --nx-border: rgba(148, 179, 255, 0.14);
+  --nx-border-strong: rgba(125, 211, 252, 0.3);
+  --nx-divider: rgba(148, 163, 184, 0.12);
+
+  --nx-text: #f1f5f9;
+  --nx-text-secondary: #cbd5e1;
+  --nx-text-muted: #94a3b8;
+  --nx-text-subtle: #64748b;
+
+  --nx-status-success-bg: rgba(16, 185, 129, 0.15);
+  --nx-status-success-border: rgba(52, 211, 153, 0.3);
+  --nx-status-success-text: #6ee7b7;
+
+  --nx-status-warn-bg: rgba(245, 158, 11, 0.15);
+  --nx-status-warn-border: rgba(251, 191, 36, 0.32);
+  --nx-status-warn-text: #fcd34d;
+
+  --nx-status-error-bg: rgba(244, 63, 94, 0.15);
+  --nx-status-error-border: rgba(251, 113, 133, 0.32);
+  --nx-status-error-text: #fda4af;
+
+  --nx-status-info-bg: rgba(14, 165, 233, 0.16);
+  --nx-status-info-border: rgba(56, 189, 248, 0.32);
+  --nx-status-info-text: #7dd3fc;
+
+  --nx-status-neutral-bg: rgba(100, 116, 139, 0.22);
+  --nx-status-neutral-border: rgba(148, 163, 184, 0.28);
+  --nx-status-neutral-text: #cbd5e1;
+
+  --nx-code-bg: rgba(6, 10, 22, 0.86);
+  --nx-code-text: #e2e8f0;
+
+  --nx-chart-grid: rgba(148, 163, 184, 0.14);
+  --nx-chart-axis: #94a3b8;
+  --nx-chart-tooltip-bg: rgba(11, 18, 38, 0.94);
+  --nx-chart-tooltip-border: rgba(125, 211, 252, 0.28);
+  --nx-chart-tooltip-text: #f1f5f9;
+
+  --nx-shadow: 0 14px 36px -22px rgba(2, 6, 23, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --nx-shadow-soft: 0 6px 20px -14px rgba(2, 6, 23, 0.7);
+  --nx-accent-cyan: #22d3ee;
+  --nx-accent-blue: #3b82f6;
+  --nx-accent-violet: #7c3aed;
+
+  /* Backwards-compatible aliases */
+  --nexus-bg: var(--nx-bg);
+  --nexus-surface: var(--nx-surface);
+  --nexus-surface-strong: var(--nx-surface-strong);
+  --nexus-surface-hover: var(--nx-surface-hover);
+  --nexus-border: var(--nx-border);
+  --nexus-border-strong: var(--nx-border-strong);
+  --nexus-text: var(--nx-text);
+  --nexus-text-muted: var(--nx-text-muted);
+  --nexus-text-subtle: var(--nx-text-subtle);
+  --nexus-shadow: var(--nx-shadow);
 }
 
 html.light {
-  --nexus-bg: #eef2ff;
-  --nexus-bg-deep: #e2e8f0;
-  --nexus-surface: rgba(255, 255, 255, 0.76);
-  --nexus-surface-strong: rgba(255, 255, 255, 0.92);
-  --nexus-surface-hover: rgba(241, 245, 249, 0.95);
-  --nexus-border: rgba(15, 23, 42, 0.12);
-  --nexus-border-strong: rgba(37, 99, 235, 0.35);
-  --nexus-text: #0f172a;
-  --nexus-text-muted: #475569;
-  --nexus-text-subtle: #64748b;
-  --nexus-shadow: 0 12px 32px -18px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --nx-bg: #f1f5fb;
+  --nx-bg-deep: #e6edf7;
+  --nx-surface: rgba(255, 255, 255, 0.86);
+  --nx-surface-strong: rgba(255, 255, 255, 0.96);
+  --nx-surface-subtle: rgba(241, 245, 249, 0.92);
+  --nx-surface-hover: rgba(226, 232, 240, 0.72);
+  --nx-surface-input: #ffffff;
+  --nx-surface-table-head: rgba(241, 245, 249, 0.95);
+  --nx-surface-chip: rgba(15, 23, 42, 0.06);
+  --nx-overlay-bg: rgba(15, 23, 42, 0.4);
+  --nx-border: rgba(15, 23, 42, 0.12);
+  --nx-border-strong: rgba(37, 99, 235, 0.36);
+  --nx-divider: rgba(15, 23, 42, 0.09);
+
+  --nx-text: #0f172a;
+  --nx-text-secondary: #334155;
+  --nx-text-muted: #475569;
+  --nx-text-subtle: #64748b;
+
+  --nx-status-success-bg: rgba(16, 185, 129, 0.12);
+  --nx-status-success-border: rgba(5, 150, 105, 0.3);
+  --nx-status-success-text: #047857;
+
+  --nx-status-warn-bg: rgba(245, 158, 11, 0.13);
+  --nx-status-warn-border: rgba(217, 119, 6, 0.3);
+  --nx-status-warn-text: #b45309;
+
+  --nx-status-error-bg: rgba(244, 63, 94, 0.11);
+  --nx-status-error-border: rgba(225, 29, 72, 0.28);
+  --nx-status-error-text: #be123c;
+
+  --nx-status-info-bg: rgba(14, 165, 233, 0.12);
+  --nx-status-info-border: rgba(2, 132, 199, 0.3);
+  --nx-status-info-text: #0369a1;
+
+  --nx-status-neutral-bg: rgba(100, 116, 139, 0.12);
+  --nx-status-neutral-border: rgba(100, 116, 139, 0.25);
+  --nx-status-neutral-text: #334155;
+
+  --nx-code-bg: #f8fafc;
+  --nx-code-text: #0f172a;
+
+  --nx-chart-grid: rgba(15, 23, 42, 0.1);
+  --nx-chart-axis: #475569;
+  --nx-chart-tooltip-bg: rgba(255, 255, 255, 0.98);
+  --nx-chart-tooltip-border: rgba(15, 23, 42, 0.14);
+  --nx-chart-tooltip-text: #0f172a;
+
+  --nx-shadow: 0 10px 28px -18px rgba(15, 23, 42, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --nx-shadow-soft: 0 4px 14px -10px rgba(15, 23, 42, 0.12);
+
+  /* Backwards-compatible aliases */
+  --nexus-bg: var(--nx-bg);
+  --nexus-surface: var(--nx-surface);
+  --nexus-surface-strong: var(--nx-surface-strong);
+  --nexus-surface-hover: var(--nx-surface-hover);
+  --nexus-border: var(--nx-border);
+  --nexus-border-strong: var(--nx-border-strong);
+  --nexus-text: var(--nx-text);
+  --nexus-text-muted: var(--nx-text-muted);
+  --nexus-text-subtle: var(--nx-text-subtle);
+  --nexus-shadow: var(--nx-shadow);
+}
+
+@theme inline {
+  --color-nx-bg: var(--nx-bg);
+  --color-nx-surface: var(--nx-surface);
+  --color-nx-strong: var(--nx-surface-strong);
+  --color-nx-subtle: var(--nx-surface-subtle);
+  --color-nx-hover: var(--nx-surface-hover);
+  --color-nx-input: var(--nx-surface-input);
+  --color-nx-head: var(--nx-surface-table-head);
+  --color-nx-chip: var(--nx-surface-chip);
+  --color-nx-border: var(--nx-border);
+  --color-nx-border-strong: var(--nx-border-strong);
+  --color-nx-divider: var(--nx-divider);
+  --color-nx-text: var(--nx-text);
+  --color-nx-secondary: var(--nx-text-secondary);
+  --color-nx-muted: var(--nx-text-muted);
+  --color-nx-subtle-text: var(--nx-text-subtle);
+  --color-nx-code: var(--nx-code-bg);
+  --color-nx-code-text: var(--nx-code-text);
 }
 
 @layer base {
@@ -41,108 +164,119 @@ html.light {
   }
 
   body {
-    background-color: var(--nexus-bg);
-    color: var(--nexus-text);
+    background-color: var(--nx-bg);
+    color: var(--nx-text);
     overflow-x: hidden;
-    transition: background-color 220ms ease, color 220ms ease;
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(100, 116, 139, 0.4) transparent;
+    scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
   }
 }
 
-/* Ambient Canvas Backgrounds */
+/* Controlled Aurora Glass Ambient Canvas */
 .nexus-app-canvas {
   background:
-    radial-gradient(62% 52% at 62% -4%, rgba(109, 40, 217, 0.32), transparent 68%),
-    radial-gradient(48% 44% at 12% 18%, rgba(14, 165, 233, 0.22), transparent 66%),
-    radial-gradient(50% 42% at 88% 82%, rgba(37, 99, 235, 0.24), transparent 70%),
-    radial-gradient(44% 38% at 18% 92%, rgba(139, 92, 246, 0.24), transparent 70%),
-    linear-gradient(155deg, #04091a 0%, #071026 48%, #040814 100%);
+    radial-gradient(56% 46% at 68% -6%, rgba(109, 40, 217, 0.16), transparent 68%),
+    radial-gradient(44% 40% at 10% 14%, rgba(14, 165, 233, 0.13), transparent 65%),
+    radial-gradient(46% 38% at 88% 88%, rgba(37, 99, 235, 0.13), transparent 70%),
+    linear-gradient(155deg, #050a18 0%, #081226 52%, #040814 100%);
 }
 
 html.light .nexus-app-canvas {
   background:
-    radial-gradient(60% 48% at 72% 0%, rgba(139, 92, 246, 0.14), transparent 68%),
-    radial-gradient(48% 44% at 10% 18%, rgba(14, 165, 233, 0.14), transparent 66%),
-    linear-gradient(155deg, #f8fafc 0%, #eef2ff 50%, #e0e7ff 100%);
+    radial-gradient(55% 44% at 72% 0%, rgba(124, 58, 237, 0.06), transparent 68%),
+    radial-gradient(44% 40% at 8% 16%, rgba(14, 165, 233, 0.07), transparent 65%),
+    linear-gradient(155deg, #f8fafc 0%, #f1f5fb 55%, #e8eef8 100%);
 }
 
 .nexus-grid-bg {
   background-image:
-    linear-gradient(rgba(125, 160, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(125, 160, 255, 0.055) 1px, transparent 1px);
+    linear-gradient(rgba(125, 160, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125, 160, 255, 0.04) 1px, transparent 1px);
   background-size: 48px 48px;
+}
+
+html.light .nexus-grid-bg {
+  background-image:
+    linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
 }
 
 .nexus-hero-glow {
   background:
-    radial-gradient(circle at 72% 30%, rgba(37, 99, 235, 0.24), transparent 42%),
-    radial-gradient(circle at 86% 62%, rgba(124, 58, 237, 0.16), transparent 36%),
-    radial-gradient(circle at 18% 20%, rgba(14, 165, 233, 0.12), transparent 34%);
+    radial-gradient(circle at 72% 30%, rgba(37, 99, 235, 0.16), transparent 44%),
+    radial-gradient(circle at 86% 62%, rgba(124, 58, 237, 0.1), transparent 36%),
+    radial-gradient(circle at 18% 20%, rgba(14, 165, 233, 0.09), transparent 34%);
 }
 
-/* Glassmorphism Surfaces */
+html.light .nexus-hero-glow {
+  background:
+    radial-gradient(circle at 72% 30%, rgba(37, 99, 235, 0.08), transparent 44%),
+    radial-gradient(circle at 86% 62%, rgba(124, 58, 237, 0.06), transparent 36%),
+    radial-gradient(circle at 18% 20%, rgba(14, 165, 233, 0.06), transparent 34%);
+}
+
+/* Aurora Glass Surfaces */
 .glass-panel {
-  background: var(--nexus-surface);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border: 1px solid var(--nexus-border);
-  box-shadow: var(--nexus-shadow);
+  background: var(--nx-surface);
+  backdrop-filter: blur(18px) saturate(130%);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  border: 1px solid var(--nx-border);
+  box-shadow: var(--nx-shadow);
 }
 
 .glass-panel-strong {
-  background: var(--nexus-surface-strong);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
-  border: 1px solid var(--nexus-border);
-  box-shadow: var(--nexus-shadow);
+  background: var(--nx-surface-strong);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid var(--nx-border);
+  box-shadow: var(--nx-shadow);
 }
 
 .glass-card-interactive {
-  transition: transform 180ms ease, border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
 
 .glass-card-interactive:hover {
-  background: var(--nexus-surface-hover);
-  border-color: var(--nexus-border-strong);
+  background: var(--nx-surface-hover);
+  border-color: var(--nx-border-strong);
   transform: translateY(-1px);
-  box-shadow: var(--nexus-shadow), 0 0 24px -12px rgba(56, 189, 248, 0.35);
 }
 
 .glass-pill-active {
-  background: linear-gradient(95deg, rgba(56, 189, 248, 0.85) 0%, rgba(59, 130, 246, 0.88) 46%, rgba(139, 92, 246, 0.82) 100%);
+  background: linear-gradient(95deg, #0284c7 0%, #2563eb 54%, #6d28d9 100%);
   box-shadow:
-    0 6px 24px -8px rgba(59, 130, 246, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+    0 6px 18px -8px rgba(37, 99, 235, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
 }
 
 .glass-input {
-  background: rgba(6, 12, 28, 0.58);
-  border: 1px solid var(--nexus-border);
-  color: var(--nexus-text);
+  background: var(--nx-surface-input);
+  border: 1px solid var(--nx-border);
+  color: var(--nx-text);
   backdrop-filter: blur(12px);
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
-html.light .glass-input {
-  background: rgba(255, 255, 255, 0.85);
+.glass-input::placeholder {
+  color: var(--nx-text-subtle);
 }
 
 .glass-input:focus {
   outline: none;
-  border-color: rgba(56, 189, 248, 0.55);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+  border-color: var(--nx-border-strong);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
 }
 
-/* Smooth page enter animation */
 @keyframes nexusFadeUp {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -151,10 +285,9 @@ html.light .glass-input {
 }
 
 .nexus-page-enter {
-  animation: nexusFadeUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nexusFadeUp 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Skeleton shimmer */
 @keyframes nexusShimmer {
   0% {
     background-position: -200% 0;
@@ -167,69 +300,58 @@ html.light .glass-input {
 .glass-skeleton {
   background: linear-gradient(
     90deg,
-    rgba(148, 163, 184, 0.08) 25%,
-    rgba(148, 163, 184, 0.18) 50%,
-    rgba(148, 163, 184, 0.08) 75%
+    rgba(148, 163, 184, 0.12) 25%,
+    rgba(148, 163, 184, 0.24) 50%,
+    rgba(148, 163, 184, 0.12) 75%
   );
   background-size: 200% 100%;
   animation: nexusShimmer 1.4s ease-in-out infinite;
 }
 
-/* Consistent glass elevation for existing module panels/tables */
-html.dark .nexus-module-surface .bg-\[\#0b1324\],
-html.dark .nexus-module-surface .bg-\[\#0a1120\],
-html.dark .nexus-module-surface .bg-\[\#0c1526\],
-html.dark .nexus-module-surface .bg-\[\#0a1328\],
-html.dark .nexus-module-surface .bg-\[\#0d1730\],
-html.dark .nexus-module-surface .bg-\[\#091226\] {
-  background-color: rgba(13, 22, 46, 0.56) !important;
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
-  border-color: rgba(148, 179, 255, 0.14);
-  box-shadow: 0 14px 36px -22px rgba(2, 6, 23, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+/* Subtle restrained data-flow animation for login infrastructure graph */
+@keyframes nexusDashFlow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
-html.dark .nexus-module-surface .bg-\[\#070d19\],
-html.dark .nexus-module-surface .bg-\[\#08101f\],
-html.dark .nexus-module-surface .bg-\[\#081022\],
-html.dark .nexus-module-surface .bg-\[\#060b16\],
-html.dark .nexus-module-surface .bg-\[\#060c1b\],
-html.dark .nexus-module-surface .bg-\[\#070e1d\] {
-  background-color: rgba(6, 12, 28, 0.52) !important;
-  border-color: rgba(148, 179, 255, 0.12);
+.nexus-flow-line {
+  stroke-dasharray: 6 6;
+  animation: nexusDashFlow 2.6s linear infinite;
 }
 
-/* Light theme surface adaptation for existing module pages */
-html.light .nexus-module-surface .bg-\[\#0b1324\],
-html.light .nexus-module-surface .bg-\[\#0a1120\],
-html.light .nexus-module-surface .bg-\[\#0c1526\],
-html.light .nexus-module-surface .bg-\[\#0a1328\],
-html.light .nexus-module-surface .bg-\[\#0d1730\],
-html.light .nexus-module-surface .bg-\[\#091226\],
-html.light .nexus-module-surface .bg-\[\#08101f\],
-html.light .nexus-module-surface .bg-\[\#070d19\],
-html.light .nexus-module-surface .bg-\[\#060b16\] {
-  background-color: rgba(255, 255, 255, 0.82) !important;
-  border-color: rgba(15, 23, 42, 0.12) !important;
-  box-shadow: 0 10px 28px -18px rgba(15, 23, 42, 0.16);
+@media (prefers-reduced-motion: reduce) {
+  .nexus-flow-line {
+    animation: none;
+  }
 }
 
-html.light .nexus-module-surface .text-white {
-  color: #0f172a !important;
+/* Status Pill Helpers (token-driven) */
+.nx-badge-success {
+  background: var(--nx-status-success-bg);
+  border-color: var(--nx-status-success-border);
+  color: var(--nx-status-success-text);
 }
-
-html.light .nexus-module-surface .text-slate-200,
-html.light .nexus-module-surface .text-slate-300 {
-  color: #334155 !important;
+.nx-badge-warn {
+  background: var(--nx-status-warn-bg);
+  border-color: var(--nx-status-warn-border);
+  color: var(--nx-status-warn-text);
 }
-
-html.light .nexus-module-surface .text-slate-400 {
-  color: #475569 !important;
+.nx-badge-error {
+  background: var(--nx-status-error-bg);
+  border-color: var(--nx-status-error-border);
+  color: var(--nx-status-error-text);
 }
-
-/* Ensure rounded table/card borders stay crisp & subtle across all modules */
-html.dark .nexus-module-surface .border-slate-800,
-html.dark .nexus-module-surface .border-slate-800\/80,
-html.dark .nexus-module-surface .border-slate-800\/70 {
-  border-color: rgba(148, 179, 255, 0.13);
+.nx-badge-info {
+  background: var(--nx-status-info-bg);
+  border-color: var(--nx-status-info-border);
+  color: var(--nx-status-info-text);
+}
+.nx-badge-neutral {
+  background: var(--nx-status-neutral-bg);
+  border-color: var(--nx-status-neutral-border);
+  color: var(--nx-status-neutral-text);
 }
